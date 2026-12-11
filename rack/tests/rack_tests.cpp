@@ -131,6 +131,47 @@ private slots:
         QVERIFY(!backend.isInstrumentAudible(1));
     }
 
+    void hyprlandPollsNeverRebuildInstrumentDelegates() {
+        QTemporaryDir dir;
+        const QString response = dir.filePath("clients.json");
+        const QString cmd = dir.filePath("hyprctl");
+        auto writeFile = [](const QString &p, const QByteArray &data) {
+            QFile f(p);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        QVERIFY(writeFile(cmd, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n"));
+        QVERIFY(QFile::setPermissions(cmd, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(writeFile(response, R"([{"address":"0x1","pid":4242,"workspace":{"id":3},"focusHistoryID":0,"fullscreen":0,"size":[700,500]}])"));
+
+        Backend backend(nullptr, false, cmd);
+        ConnectedInstrument inst;
+        inst.busName = "mock:hypr";
+        inst.appId = "303";
+        inst.displayName = "303";
+        inst.kind = "bass";
+        inst.pid = 4242;
+        backend.injectMockInstrument(inst);
+
+        QSignalSpy instSpy(&backend, &Backend::instrumentsChanged);
+        QSignalSpy metaSpy(&backend, &Backend::metaChanged);
+
+        // Wait for initial Hyprland poll to populate tile badge & focus state.
+        QTRY_VERIFY_WITH_TIMEOUT(metaSpy.count() >= 1, 2000);
+        QCOMPARE(backend.instrumentTileBadge(0), QString("W3·HALF"));
+        QVERIFY(backend.instrumentFocused(0));
+        // Critical: Hyprland poll must NOT emit instrumentsChanged() (which would kill active fader drags!).
+        QCOMPARE(instSpy.count(), 0);
+
+        // Change focus/fullscreen in Hyprland response and confirm metaChanged fires while instrumentsChanged stays 0.
+        const int prevMeta = metaSpy.count();
+        QVERIFY(writeFile(response, R"([{"address":"0x1","pid":4242,"workspace":{"id":5},"focusHistoryID":2,"fullscreen":1,"size":[1490,920]}])"));
+        QTRY_VERIFY_WITH_TIMEOUT(metaSpy.count() > prevMeta, 2000);
+        QCOMPARE(backend.instrumentTileBadge(0), QString("W5·FULL"));
+        QVERIFY(!backend.instrumentFocused(0));
+        QVERIFY(backend.instrumentFullscreen(0));
+        QCOMPARE(instSpy.count(), 0);
+    }
+
     void transportBpmUndoAndSessionSaveLoad() {
         QTemporaryDir dir;
         FakeFilePicker picker;

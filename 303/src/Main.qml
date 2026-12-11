@@ -88,6 +88,8 @@ ApplicationWindow {
     Shortcut { sequence: "Shift+Up"; context: Qt.ApplicationShortcut; onActivated: backend.setTuning(Math.min(1.0, backend.tuning + 0.5)) }
     Shortcut { sequence: "Shift+Down"; context: Qt.ApplicationShortcut; onActivated: backend.setTuning(Math.max(0.0, backend.tuning - 0.5)) }
     Shortcut { sequence: "0"; context: Qt.ApplicationShortcut; onActivated: backend.setTuning(0.5) }
+    Shortcut { sequence: ","; context: Qt.ApplicationShortcut; onActivated: backend.adjustStepGate(backend.cursorStep, -0.10) }
+    Shortcut { sequence: "."; context: Qt.ApplicationShortcut; onActivated: backend.adjustStepGate(backend.cursorStep, 0.10) }
     Shortcut { sequence: "Return"; context: Qt.ApplicationShortcut; onActivated: backend.toggleStepActive(backend.cursorStep) }
     Shortcut { sequence: "Enter"; context: Qt.ApplicationShortcut; onActivated: backend.toggleStepActive(backend.cursorStep) }
     Shortcut { sequence: "X"; context: Qt.ApplicationShortcut; onActivated: backend.toggleStepActive(backend.cursorStep) }
@@ -396,11 +398,17 @@ ApplicationWindow {
 
             // Interactive 16-Step Live Sequence Pitch Strip.
             RowLayout {
+                id: compactStepRow
                 Layout.fillWidth: true
                 Layout.fillHeight: false
                 Layout.preferredHeight: 54
                 Layout.maximumHeight: 54
                 spacing: 3
+
+                function stepFromX(xPos) {
+                    var idx = Math.floor((xPos / Math.max(1.0, width)) * 16.0)
+                    return Math.max(0, Math.min(15, idx))
+                }
 
                 Repeater {
                     model: 16
@@ -412,6 +420,7 @@ ApplicationWindow {
                         readonly property bool on: (backend.revision, backend.stepActive(index))
                         readonly property bool acc: (backend.revision, backend.stepAccent(index))
                         readonly property bool sld: (backend.revision, backend.stepSlide(index))
+                        readonly property real gateVal: (backend.revision, backend.stepGate(index))
                         readonly property int note: (backend.revision, backend.stepNote(index))
                         readonly property bool playhead: backend.playing && backend.currentStep === index
                         readonly property real pitchNorm: Math.max(0.08, Math.min(1.0, (note - 24) / 36.0))
@@ -419,9 +428,10 @@ ApplicationWindow {
                         border.width: playhead ? 2 : 1
                         border.color: playhead ? "#ffffff" : (on ? "#00E5FF" : "#2a2a36")
 
-                        // Pitch height bar.
+                        // Pitch height & gate width bar.
                         Rectangle {
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 2
+                            anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.leftMargin: 2; anchors.bottomMargin: 2
+                            width: Math.max(4, (parent.width - 4) * (cStep303.sld ? 1.0 : cStep303.gateVal))
                             height: Math.max(4, (parent.height - 16) * cStep303.pitchNorm)
                             visible: cStep303.on
                             radius: 2
@@ -446,10 +456,35 @@ ApplicationWindow {
                         }
 
                         MouseArea {
-                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: backend.toggleStepActive(cStep303.index)
+                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor; preventStealing: true
+                            property bool paintTarget: true
+                            property int lastStep: -1
+                            onPressed: {
+                                lastStep = cStep303.index
+                                paintTarget = !backend.stepActive(cStep303.index)
+                                backend.setCursorStep(cStep303.index)
+                                backend.beginGesture()
+                                backend.setStepActive(cStep303.index, paintTarget)
+                            }
+                            onPositionChanged: function(m) {
+                                if (!pressed) return
+                                var pt = cStep303.mapToItem(compactStepRow, m.x, m.y)
+                                var targetStep = compactStepRow.stepFromX(pt.x)
+                                if (targetStep !== lastStep) {
+                                    for (var s = Math.min(lastStep, targetStep); s <= Math.max(lastStep, targetStep); ++s)
+                                        backend.setStepActive(s, paintTarget)
+                                    lastStep = targetStep
+                                    backend.setCursorStep(targetStep)
+                                }
+                            }
+                            onReleased: backend.endGesture()
+                            onCanceled: backend.endGesture()
                             onWheel: function(w) {
-                                backend.shiftStepNote(cStep303.index, w.angleDelta.y > 0 ? 1 : -1)
+                                if (w.modifiers & Qt.ShiftModifier) {
+                                    backend.adjustStepGate(cStep303.index, w.angleDelta.y > 0 ? 0.06 : -0.06)
+                                } else {
+                                    backend.shiftStepNote(cStep303.index, w.angleDelta.y > 0 ? 1 : -1)
+                                }
                                 w.accepted = true
                             }
                         }
@@ -938,9 +973,15 @@ ApplicationWindow {
                 border.width: 1; border.color: "#282832"
 
                 RowLayout {
+                    id: stepMatrixRow
                     anchors.fill: parent
                     anchors.margins: win.tier === "full" ? 10 : 6
                     spacing: win.tier === "full" ? 5 : 3
+
+                    function stepFromX(xPos) {
+                        var idx = Math.floor((xPos / Math.max(1.0, width)) * 16.0)
+                        return Math.max(0, Math.min(15, idx))
+                    }
 
                     Repeater {
                         model: 16
@@ -953,9 +994,11 @@ ApplicationWindow {
                             readonly property int note: (backend.revision, backend.stepNote(sIdx))
                             readonly property bool acc: (backend.revision, backend.stepAccent(sIdx))
                             readonly property bool sld: (backend.revision, backend.stepSlide(sIdx))
+                            readonly property real gateVal: (backend.revision, backend.stepGate(sIdx))
                             readonly property bool isPlayhead: backend.playing && backend.currentStep === sIdx
                             readonly property bool isCursor: backend.cursorStep === sIdx
                             readonly property real pitchNorm: Math.max(0.05, Math.min(1.0, (note - 24) / 36.0))
+                            property bool editingGate: false
 
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
@@ -989,7 +1032,7 @@ ApplicationWindow {
                                     }
                                 }
 
-                                // Interactive vertical pitch fader bar (click/drag/scroll to set note!).
+                                // Interactive vertical pitch & horizontal gate bar (drag up/down = pitch, drag left/right = gate).
                                 Item {
                                     id: pitchArea
                                     Layout.fillWidth: true
@@ -999,61 +1042,198 @@ ApplicationWindow {
                                         anchors.fill: parent
                                         radius: Math.min(3, theme.radius)
                                         color: "#0e0e14"
-                                        border.width: 1; border.color: "#242432"
+                                        border.width: 1
+                                        border.color: stepCol.editingGate ? "#FDD835" : "#242432"
 
                                         // Octave reference lines.
                                         Rectangle { anchors.left: parent.left; anchors.right: parent.right; y: parent.height * 0.33; height: 1; color: "#1d1d29" }
                                         Rectangle { anchors.left: parent.left; anchors.right: parent.right; y: parent.height * 0.66; height: 1; color: "#1d1d29" }
 
-                                        // Filled pitch bar.
+                                        // Ghost full-width pitch silhouette so pitch height stays unmistakable even on short gates.
                                         Rectangle {
                                             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 2
                                             height: Math.max(8, (parent.height - 4) * stepCol.pitchNorm)
                                             radius: 2
                                             color: stepCol.on ? (stepCol.acc ? "#FF5252" : "#00E5FF") : "#2a2a38"
-                                            opacity: stepCol.on ? (stepCol.isPlayhead ? 1.0 : 0.78) : 0.35
+                                            opacity: stepCol.on ? 0.14 : 0.08
                                         }
 
-                                        // Crisp note badge floating inside the pitch column.
-                                        Text {
+                                        // Filled pitch + gate bar (height = pitch, width = gate length!).
+                                        Rectangle {
+                                            anchors.left: parent.left; anchors.bottom: parent.bottom
+                                            anchors.leftMargin: 2; anchors.bottomMargin: 2
+                                            width: Math.max(6, (parent.width - 4) * (stepCol.sld ? 1.0 : stepCol.gateVal))
+                                            height: Math.max(8, (parent.height - 4) * stepCol.pitchNorm)
+                                            radius: 2
+                                            color: stepCol.on ? (stepCol.acc ? "#FF5252" : "#00E5FF") : "#2a2a38"
+                                            opacity: stepCol.on ? (stepCol.isPlayhead ? 1.0 : 0.80) : 0.35
+
+                                            // Right-edge gate handle indicator.
+                                            Rectangle {
+                                                visible: stepCol.on
+                                                anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+                                                width: 2; radius: 1
+                                                color: stepCol.sld ? "#39FF14" : (stepCol.editingGate ? "#FDD835" : "#ffffff")
+                                                opacity: stepCol.editingGate ? 1.0 : 0.65
+                                            }
+                                        }
+
+                                        // Crisp note badge + live gate readout while editing gate.
+                                        Column {
                                             anchors.horizontalCenter: parent.horizontalCenter
-                                            anchors.top: parent.top; anchors.topMargin: 5
-                                            text: (backend.revision, backend.stepNoteName(stepCol.sIdx))
-                                            color: stepCol.on ? "#ffffff" : "#626274"
-                                            font.pixelSize: win.tier === "full" ? 11 : 9
-                                            font.family: "monospace"
-                                            font.weight: Font.Black
+                                            anchors.top: parent.top; anchors.topMargin: 4
+                                            spacing: 1
+                                            Text {
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                text: (backend.revision, backend.stepNoteName(stepCol.sIdx))
+                                                color: stepCol.on ? "#ffffff" : "#626274"
+                                                font.pixelSize: win.tier === "full" ? 11 : 9
+                                                font.family: "monospace"
+                                                font.weight: Font.Black
+                                            }
+                                            Text {
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                visible: stepCol.editingGate || (stepCol.on && !stepCol.sld && Math.abs(stepCol.gateVal - 0.58) > 0.025)
+                                                text: stepCol.sld ? qsTr("TIE") : (Math.round(stepCol.gateVal * 100) + "%")
+                                                color: stepCol.editingGate ? "#FDD835" : "#a6a6be"
+                                                font.pixelSize: 8
+                                                font.family: "monospace"
+                                                font.weight: Font.Bold
+                                            }
                                         }
                                     }
 
                                     MouseArea {
+                                        id: pitchMouse
                                         anchors.fill: parent
-                                        cursorShape: Qt.SizeVerCursor
+                                        hoverEnabled: true
+                                        cursorShape: dragAxis === "gate" ? Qt.SizeHorCursor : Qt.SizeVerCursor
                                         preventStealing: true
+
+                                        property real pressX: 0
+                                        property real pressY: 0
+                                        property real startGate: 0.58
+                                        property string dragAxis: "" // "" | "pitch" | "gate"
+
                                         function noteFromY(my) {
                                             var norm = 1.0 - Math.max(0.0, Math.min(1.0, my / Math.max(1.0, pitchArea.height)))
                                             return Math.round(24 + norm * 36)
                                         }
                                         onPressed: function(m) {
+                                            pressX = m.x
+                                            pressY = m.y
+                                            startGate = stepCol.gateVal
+                                            dragAxis = ""
                                             backend.setCursorStep(stepCol.sIdx)
                                             backend.beginGesture()
-                                            backend.setStepNote(stepCol.sIdx, noteFromY(m.y))
                                         }
                                         onPositionChanged: function(m) {
-                                            if (pressed) backend.setStepNote(stepCol.sIdx, noteFromY(m.y))
+                                            if (!pressed) return
+                                            var dx = m.x - pressX
+                                            var dy = m.y - pressY
+                                            if (dragAxis === "" && (Math.abs(dx) >= 4 || Math.abs(dy) >= 4)) {
+                                                dragAxis = Math.abs(dx) > Math.abs(dy) ? "gate" : "pitch"
+                                                if (dragAxis === "gate")
+                                                    stepCol.editingGate = true
+                                            }
+                                            if (dragAxis === "gate") {
+                                                var span = Math.max(46.0, pitchArea.width * 1.15)
+                                                var nextGate = Math.max(0.10, Math.min(1.00, startGate + dx / span))
+                                                backend.setStepGate(stepCol.sIdx, nextGate)
+                                            } else if (dragAxis === "pitch") {
+                                                backend.setStepNote(stepCol.sIdx, noteFromY(m.y))
+                                            }
                                         }
-                                        onReleased: backend.endGesture()
-                                        onCanceled: backend.endGesture()
+                                        onReleased: function(m) {
+                                            if (dragAxis === "")
+                                                backend.setStepNote(stepCol.sIdx, noteFromY(m.y))
+                                            stepCol.editingGate = false
+                                            dragAxis = ""
+                                            backend.endGesture()
+                                        }
+                                        onCanceled: {
+                                            stepCol.editingGate = false
+                                            dragAxis = ""
+                                            backend.endGesture()
+                                        }
                                         onWheel: function(w) {
                                             backend.setCursorStep(stepCol.sIdx)
-                                            backend.shiftStepNote(stepCol.sIdx, w.angleDelta.y > 0 ? 1 : -1)
+                                            if (w.modifiers & Qt.ShiftModifier) {
+                                                var d = w.pixelDelta.y !== 0 ? (-w.pixelDelta.y / 320.0) : (-w.angleDelta.y / 2400.0)
+                                                d = Math.max(-0.08, Math.min(0.08, d))
+                                                backend.adjustStepGate(stepCol.sIdx, d)
+                                            } else {
+                                                backend.shiftStepNote(stepCol.sIdx, w.angleDelta.y > 0 ? 1 : -1)
+                                            }
                                             w.accepted = true
                                         }
                                     }
                                 }
 
-                                // Gate toggle button.
+                                // Direct Per-Step Gate Length Bar (drag left/right, hover+scroll, double-click resets).
+                                Item {
+                                    id: gateStrip
+                                    Layout.fillWidth: true; Layout.fillHeight: false; Layout.preferredHeight: 13
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 2
+                                        color: "#0e0e14"
+                                        border.width: 1
+                                        border.color: (gateMouse.pressed || gateMouse.containsMouse) ? "#FDD835" : "#252534"
+                                        Rectangle {
+                                            anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.margins: 1
+                                            width: Math.max(3, (parent.width - 2) * (stepCol.sld ? 1.0 : stepCol.gateVal))
+                                            radius: 1
+                                            color: stepCol.sld ? "#39FF14"
+                                                 : ((gateMouse.pressed || gateMouse.containsMouse) ? "#FDD835"
+                                                 : (stepCol.on ? (stepCol.acc ? "#FF5252" : "#00E5FF") : "#323244"))
+                                            opacity: stepCol.on ? 0.85 : 0.35
+                                        }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            visible: gateMouse.pressed || gateMouse.containsMouse
+                                            text: stepCol.sld ? qsTr("TIE") : (Math.round(stepCol.gateVal * 100) + "%")
+                                            color: "#ffffff"
+                                            font.pixelSize: 8; font.family: "monospace"; font.weight: Font.Black
+                                        }
+                                    }
+                                    MouseArea {
+                                        id: gateMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.SizeHorCursor
+                                        preventStealing: true
+                                        function setFromX(mx) {
+                                            var norm = Math.max(0.10, Math.min(1.00, mx / Math.max(1.0, gateStrip.width)))
+                                            backend.setStepGate(stepCol.sIdx, norm)
+                                        }
+                                        onPressed: function(m) {
+                                            stepCol.editingGate = true
+                                            backend.setCursorStep(stepCol.sIdx)
+                                            backend.beginGesture()
+                                            setFromX(m.x)
+                                        }
+                                        onPositionChanged: function(m) {
+                                            if (pressed) setFromX(m.x)
+                                        }
+                                        onReleased: { stepCol.editingGate = false; backend.endGesture() }
+                                        onCanceled: { stepCol.editingGate = false; backend.endGesture() }
+                                        onDoubleClicked: backend.setStepGate(stepCol.sIdx, 0.58)
+                                        onWheel: function(w) {
+                                            backend.setCursorStep(stepCol.sIdx)
+                                            var d = 0.0
+                                            if (w.pixelDelta.y !== 0) d = -w.pixelDelta.y / 320.0
+                                            else if (w.angleDelta.y !== 0) d = -w.angleDelta.y / 2400.0
+                                            d = Math.max(-0.08, Math.min(0.08, d))
+                                            backend.adjustStepGate(stepCol.sIdx, d)
+                                            w.accepted = true
+                                        }
+                                    }
+                                }
+
+                                // Gate ON/OFF button with 808-style click & drag painting across steps!
                                 Rectangle {
+                                    id: onBtn
                                     Layout.fillWidth: true; Layout.fillHeight: false; Layout.preferredHeight: 22
                                     radius: Math.min(3, theme.radius)
                                     color: stepCol.on ? "#00E5FF" : "#22222c"
@@ -1065,8 +1245,31 @@ ApplicationWindow {
                                         font.pixelSize: 9; font.weight: Font.Black
                                     }
                                     MouseArea {
-                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                        onClicked: { backend.setCursorStep(stepCol.sIdx); backend.toggleStepActive(stepCol.sIdx) }
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        preventStealing: true
+                                        property bool paintTarget: true
+                                        property int lastStep: -1
+                                        onPressed: {
+                                            lastStep = stepCol.sIdx
+                                            paintTarget = !backend.stepActive(stepCol.sIdx)
+                                            backend.setCursorStep(stepCol.sIdx)
+                                            backend.beginGesture()
+                                            backend.setStepActive(stepCol.sIdx, paintTarget)
+                                        }
+                                        onPositionChanged: function(m) {
+                                            if (!pressed) return
+                                            var pt = onBtn.mapToItem(stepMatrixRow, m.x, m.y)
+                                            var targetStep = stepMatrixRow.stepFromX(pt.x)
+                                            if (targetStep !== lastStep) {
+                                                for (var s = Math.min(lastStep, targetStep); s <= Math.max(lastStep, targetStep); ++s)
+                                                    backend.setStepActive(s, paintTarget)
+                                                lastStep = targetStep
+                                                backend.setCursorStep(targetStep)
+                                            }
+                                        }
+                                        onReleased: backend.endGesture()
+                                        onCanceled: backend.endGesture()
                                     }
                                 }
 
@@ -1249,6 +1452,7 @@ ApplicationWindow {
                                 { k: "Shift+Up/Dn", d: qsTr("Tune synth −1 / +1 octave (0 resets)") },
                                 { k: "1–8", d: qsTr("Enter scale notes at cursor") },
                                 { k: "X / Enter", d: qsTr("Toggle step gate") },
+                                { k: ", / .", d: qsTr("Shorten / lengthen step gate") },
                                 { k: "A / S", d: qsTr("Toggle Accent / Slide on step") },
                                 { k: "U", d: qsTr("Cycle step octave") },
                                 { k: "W", d: qsTr("Toggle Saw / Square waveform") },

@@ -81,6 +81,51 @@ private slots:
         backend.redo();
         QVERIFY(backend.stepSlide(0));
 
+        // Per-step gate editing, undo/redo, JSON persistence, and acoustic duration verification.
+        QVERIFY(std::abs(backend.stepGate(0) - 0.58) < 1e-3);
+        backend.setStepGate(0, 0.15);
+        QVERIFY(std::abs(backend.stepGate(0) - 0.15) < 1e-3);
+        backend.undo();
+        QVERIFY(std::abs(backend.stepGate(0) - 0.58) < 1e-3);
+        backend.redo();
+        QVERIFY(std::abs(backend.stepGate(0) - 0.15) < 1e-3);
+
+        // Verify JSON serialization preserves per-step gate.
+        const QJsonObject saved = backend.toJson();
+        Backend reloaded(nullptr, false);
+        QVERIFY(reloaded.fromJson(saved));
+        QVERIFY(std::abs(reloaded.stepGate(0) - 0.15) < 1e-3);
+
+        // Acoustic gate check: step with 12% gate produces much less tail energy than 95% gate.
+        auto renderStepTailEnergy = [](double gateFrac) -> double {
+            Backend b(nullptr, false);
+            b.clearPattern();
+            b.setBpm(120.0); // 1 step = 5512 frames
+            b.setDecay(0.7);
+            b.setStepNote(0, 33);
+            b.setStepGate(0, gateFrac);
+            const QVector<float> samples = b.renderOfflinePattern(1);
+            double energy = 0.0;
+            // Measure frames [2800 .. 5200] (second half of step 0): short gate has released, long gate sustains!
+            for (int f = 2800; f < 5200 && f * 2 + 1 < samples.size(); ++f)
+                energy += samples[f * 2] * samples[f * 2];
+            return energy;
+        };
+        const double shortTail = renderStepTailEnergy(0.12);
+        const double longTail = renderStepTailEnergy(0.95);
+        QVERIFY2(longTail > shortTail * 4.0,
+                 qPrintable(QString("Expected long gate tail (%1) >> short gate tail (%2)").arg(longTail).arg(shortTail)));
+
+        // Drag-paint across multiple ON buttons in one gesture reverts in a single undo.
+        backend.clearPattern();
+        backend.beginGesture();
+        for (int s = 0; s < 6; ++s)
+            backend.setStepActive(s, true);
+        backend.endGesture();
+        QCOMPARE(backend.activeStepsCount(), 6);
+        backend.undo();
+        QCOMPARE(backend.activeStepsCount(), 0);
+
         backend.generateAcidPattern();
         QVERIFY(backend.activeStepsCount() >= 2);
         // Every generated step respects the active scale.

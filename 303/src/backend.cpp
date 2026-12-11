@@ -32,6 +32,7 @@ void fillBank(PatternBank303 &bank, const std::array<StepSpec, 16> &specs) {
         bank.steps[i].note = specs[i].note;
         bank.steps[i].accent = specs[i].acc;
         bank.steps[i].slide = specs[i].slide;
+        bank.steps[i].gate = 0.58f;
     }
 }
 
@@ -447,8 +448,9 @@ void Backend::stop() {
 void Backend::triggerStepLocked(int bankIndex, int step, int stepFrames) {
     const auto &st = m_state.banks[std::clamp(bankIndex, 0, 1)].steps[std::clamp(step, 0, 15)];
     if (st.active) {
+        const float g = std::clamp(st.gate, 0.10f, 1.00f);
         const int gateLen = st.slide ? static_cast<int>(stepFrames * 1.18)
-                                     : static_cast<int>(stepFrames * (st.accent ? 0.62 : 0.56));
+                                     : std::max(180, static_cast<int>(stepFrames * g));
         m_synth.triggerNote(st.note, st.accent, m_prevStepHadSlide, gateLen);
         m_lastPlayedNote = st.note;
         m_prevStepHadSlide = st.slide;
@@ -947,6 +949,11 @@ bool Backend::stepSlide(int step) const {
     return m_state.banks[m_state.activeBank].steps[step].slide;
 }
 
+double Backend::stepGate(int step) const {
+    if (step < 0 || step >= 16) return 0.58;
+    return m_state.banks[m_state.activeBank].steps[step].gate;
+}
+
 bool Backend::isMidiInScale(int midiNote) const {
     return RackProtocol::isInScale(midiNote, m_state.rootNote, m_state.scale);
 }
@@ -963,6 +970,21 @@ void Backend::setStepActive(int step, bool active) {
 void Backend::toggleStepActive(int step) {
     if (step < 0 || step >= 16) return;
     setStepActive(step, !stepActive(step));
+}
+
+void Backend::setStepGate(int step, double gate) {
+    if (step < 0 || step >= 16) return;
+    const float clamped = std::clamp(static_cast<float>(gate), 0.10f, 1.00f);
+    if (std::abs(m_state.banks[m_state.activeBank].steps[step].gate - clamped) < 1e-3f) return;
+    pushUndo();
+    { QMutexLocker locker(&m_audioMutex); m_state.banks[m_state.activeBank].steps[step].gate = clamped; }
+    ++m_revision;
+    emit stateChanged();
+}
+
+void Backend::adjustStepGate(int step, double delta) {
+    if (step < 0 || step >= 16) return;
+    setStepGate(step, stepGate(step) + delta);
 }
 
 void Backend::setStepNote(int step, int midiNote) {
@@ -1150,7 +1172,8 @@ void Backend::generateAcidPattern() {
         const int note = std::clamp(baseRoot + iv[degree] + octaveBump, 24, 60);
         const bool accent = active && ((s == 0 && (nextRand() % 2 == 0)) || (nextRand() % 100) < 26u);
         const bool slide = active && !downbeat && (nextRand() % 100) < 24u;
-        generated.steps[s] = {active, note, accent, slide};
+        const float gate = 0.36f + static_cast<float>(nextRand() % 45u) * 0.01f; // 0.36 .. 0.80
+        generated.steps[s] = {active, note, accent, slide, gate};
     }
 
     {
@@ -1408,6 +1431,7 @@ QJsonObject Backend::toJson() const {
             so["note"] = st.note;
             so["accent"] = st.accent;
             so["slide"] = st.slide;
+            so["gate"] = st.gate;
             stepsArr.append(so);
         }
         banksArr.append(stepsArr);
@@ -1461,6 +1485,7 @@ bool Backend::fromJson(const QJsonObject &obj, QString *errorOut) {
             next.banks[b].steps[s].note = std::clamp(so.value("note").toInt(33), 24, 60);
             next.banks[b].steps[s].accent = so.value("accent").toBool(false);
             next.banks[b].steps[s].slide = so.value("slide").toBool(false);
+            next.banks[b].steps[s].gate = std::clamp(static_cast<float>(so.value("gate").toDouble(0.58)), 0.10f, 1.00f);
         }
     }
 
@@ -1538,8 +1563,9 @@ QVector<float> Backend::renderOfflinePattern(int bars) const {
             const int stepFrames = std::max(256, static_cast<int>(std::lround(baseStepSamples * swingOffset)));
             const auto &st = bank.steps[step];
             if (st.active) {
+                const float g = std::clamp(st.gate, 0.10f, 1.00f);
                 const int gateLen = st.slide ? static_cast<int>(stepFrames * 1.18)
-                                             : static_cast<int>(stepFrames * (st.accent ? 0.62 : 0.56));
+                                             : std::max(180, static_cast<int>(stepFrames * g));
                 offline.triggerNote(st.note, st.accent, prevSlide, gateLen);
                 prevSlide = st.slide;
             } else {
@@ -1577,8 +1603,9 @@ bool Backend::renderSyncedWav(const QString &path, int bars, double bpm, double 
             const int stepFrames = std::max(256, static_cast<int>(std::lround(baseStepSamples * swingOffset)));
             const auto &st = bank.steps[step];
             if (st.active) {
+                const float g = std::clamp(st.gate, 0.10f, 1.00f);
                 const int gateLen = st.slide ? static_cast<int>(stepFrames * 1.18)
-                                             : static_cast<int>(stepFrames * (st.accent ? 0.62 : 0.56));
+                                             : std::max(180, static_cast<int>(stepFrames * g));
                 offline.triggerNote(st.note, st.accent, prevSlide, gateLen);
                 prevSlide = st.slide;
             } else {

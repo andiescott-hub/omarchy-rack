@@ -654,13 +654,15 @@ void Backend::onTelemetryReceived(const QString &busName, double peakLevel, cons
     const int idx = indexOfBusName(busName);
     if (idx < 0) return;
     auto &inst = m_instruments[idx];
-    const bool metaChanged = (inst.preset != preset || inst.activeBank != activeBank || inst.chainAB != chainAB);
+    const bool changed = (inst.preset != preset || inst.activeBank != activeBank || inst.chainAB != chainAB);
     inst.peakLevel = std::max(peakLevel, inst.peakLevel * 0.55);
     inst.preset = preset;
     inst.activeBank = activeBank;
     inst.chainAB = chainAB;
-    if (metaChanged)
-        emit instrumentsChanged();
+    if (changed) {
+        ++m_metaTick;
+        emit metaChanged();
+    }
 }
 
 void Backend::onTransportRequested(const QJsonObject &action) {
@@ -690,11 +692,17 @@ void Backend::onTransportRequested(const QJsonObject &action) {
     }
 }
 
-void Backend::syncHyprInfoIntoInstruments() {
+bool Backend::syncHyprInfoIntoInstruments() {
     const auto map = m_hyprland->windowsByPid();
+    bool changed = false;
     for (auto &inst : m_instruments) {
         if (inst.pid > 0 && map.contains(inst.pid)) {
             const auto &w = map.value(inst.pid);
+            if (inst.hyprAddress != w.address || inst.workspaceId != w.workspaceId ||
+                inst.windowFocused != w.focused || inst.windowFullscreen != w.fullscreen ||
+                inst.tileWidth != w.width || inst.tileHeight != w.height) {
+                changed = true;
+            }
             inst.hyprAddress = w.address;
             inst.workspaceId = w.workspaceId;
             inst.windowFocused = w.focused;
@@ -702,15 +710,20 @@ void Backend::syncHyprInfoIntoInstruments() {
             inst.tileWidth = w.width;
             inst.tileHeight = w.height;
         } else {
+            if (inst.windowFocused || inst.windowFullscreen)
+                changed = true;
             inst.windowFocused = false;
             inst.windowFullscreen = false;
         }
     }
+    return changed;
 }
 
 void Backend::onHyprWindowsUpdated() {
-    syncHyprInfoIntoInstruments();
-    emit instrumentsChanged();
+    if (syncHyprInfoIntoInstruments()) {
+        ++m_metaTick;
+        emit metaChanged();
+    }
 }
 
 void Backend::tickVisualClock() {
@@ -1118,6 +1131,26 @@ bool Backend::instrumentMuted(int index) const {
 
 bool Backend::instrumentSolo(int index) const {
     return (index >= 0 && index < m_instruments.size()) ? m_instruments[index].solo : false;
+}
+
+QString Backend::instrumentPreset(int index) const {
+    return (index >= 0 && index < m_instruments.size()) ? m_instruments[index].preset : QString();
+}
+
+bool Backend::instrumentFocused(int index) const {
+    return (index >= 0 && index < m_instruments.size()) ? m_instruments[index].windowFocused : false;
+}
+
+bool Backend::instrumentFullscreen(int index) const {
+    return (index >= 0 && index < m_instruments.size()) ? m_instruments[index].windowFullscreen : false;
+}
+
+QString Backend::instrumentTileBadge(int index) const {
+    if (index < 0 || index >= m_instruments.size()) return {};
+    const auto &inst = m_instruments[index];
+    const QString badge = tileBadgeForSize(inst.tileWidth, inst.tileHeight, inst.windowFullscreen);
+    if (badge.isEmpty()) return {};
+    return inst.workspaceId > 0 ? (QStringLiteral("W%1·%2").arg(inst.workspaceId).arg(badge)) : badge;
 }
 
 // ============================================================================

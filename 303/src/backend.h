@@ -27,9 +27,11 @@ struct Step303 {
     int note = 33; // A1 (MIDI 24..60)
     bool accent = false;
     bool slide = false;
+    float gate = 0.58f; // 0.10 .. 1.00 fraction of step duration
 
     bool operator==(const Step303 &o) const {
-        return active == o.active && note == o.note && accent == o.accent && slide == o.slide;
+        return active == o.active && note == o.note && accent == o.accent && slide == o.slide &&
+               std::abs(gate - o.gate) < 1e-4f;
     }
 };
 
@@ -178,8 +180,11 @@ public:
     Q_INVOKABLE QString stepNoteName(int step) const;
     Q_INVOKABLE bool stepAccent(int step) const;
     Q_INVOKABLE bool stepSlide(int step) const;
+    Q_INVOKABLE double stepGate(int step) const;
     Q_INVOKABLE void setStepActive(int step, bool active);
     Q_INVOKABLE void toggleStepActive(int step);
+    Q_INVOKABLE void setStepGate(int step, double gate);
+    Q_INVOKABLE void adjustStepGate(int step, double delta);
     Q_INVOKABLE void setStepNote(int step, int midiNote);
     Q_INVOKABLE void shiftStepNote(int step, int delta);
     Q_INVOKABLE void shiftCursorNote(int delta);

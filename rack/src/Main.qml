@@ -207,6 +207,7 @@ ApplicationWindow {
                     Layout.preferredHeight: 42
                     contentWidth: barInstRow.implicitWidth
                     contentHeight: height
+                    interactive: contentWidth > width
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
 
@@ -220,16 +221,18 @@ ApplicationWindow {
                             Rectangle {
                                 id: barPill
                                 required property var modelData
+                                readonly property real volVal: (backend.mixTick, backend.instrumentVolume(modelData.index))
                                 readonly property real peakVal: (backend.meterTick, backend.instrumentPeak(modelData.index))
                                 readonly property bool isMuted: (backend.mixTick, backend.instrumentMuted(modelData.index))
                                 readonly property bool isSolo: (backend.mixTick, backend.instrumentSolo(modelData.index))
                                 readonly property bool isAudible: (backend.mixTick, backend.isInstrumentAudible(modelData.index))
+                                readonly property bool isFocused: (backend.metaTick, backend.instrumentFocused(modelData.index))
                                 width: Math.max(132, barPillContent.implicitWidth + 16)
                                 height: 38
                                 radius: Math.min(4, theme.radius)
-                                color: modelData.windowFocused ? "#252532" : "#1b1b22"
-                                border.width: modelData.windowFocused ? 2 : 1
-                                border.color: modelData.windowFocused ? modelData.accentColor : "#2e2e3a"
+                                color: isFocused ? "#252532" : "#1b1b22"
+                                border.width: isFocused ? 2 : 1
+                                border.color: isFocused ? modelData.accentColor : "#2e2e3a"
 
                                 RowLayout {
                                     id: barPillContent
@@ -252,6 +255,12 @@ ApplicationWindow {
                                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                             onClicked: backend.focusInstrument(barPill.modelData.index)
                                             onDoubleClicked: backend.zoomInstrument(barPill.modelData.index)
+                                            onWheel: function(w) {
+                                                var d = w.pixelDelta.y !== 0 ? (-w.pixelDelta.y / 320.0) : (-w.angleDelta.y / 2400.0)
+                                                d = Math.max(-0.08, Math.min(0.08, d))
+                                                backend.setInstrumentVolume(barPill.modelData.index, barPill.volVal + d)
+                                                w.accepted = true
+                                            }
                                         }
                                     }
 
@@ -427,14 +436,16 @@ ApplicationWindow {
                     delegate: Rectangle {
                         id: microRow
                         required property var modelData
+                        readonly property real volVal: (backend.mixTick, backend.instrumentVolume(modelData.index))
                         readonly property real peakVal: (backend.meterTick, backend.instrumentPeak(modelData.index))
                         readonly property bool isMuted: (backend.mixTick, backend.instrumentMuted(modelData.index))
                         readonly property bool isSolo: (backend.mixTick, backend.instrumentSolo(modelData.index))
                         readonly property bool isAudible: (backend.mixTick, backend.isInstrumentAudible(modelData.index))
                         readonly property int routeMode: (backend.mixTick, backend.instrumentRouteMode(modelData.index))
+                        readonly property bool isFocused: (backend.metaTick, backend.instrumentFocused(modelData.index))
                         width: ListView.view.width; height: 36; radius: Math.min(4, theme.radius)
-                        color: modelData.windowFocused ? "#252532" : "#1c1c24"
-                        border.width: modelData.windowFocused ? 2 : 1; border.color: modelData.windowFocused ? modelData.accentColor : "#2e2e3a"
+                        color: isFocused ? "#252532" : "#1c1c24"
+                        border.width: isFocused ? 2 : 1; border.color: isFocused ? modelData.accentColor : "#2e2e3a"
 
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 5
@@ -449,7 +460,17 @@ ApplicationWindow {
                                         Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: parent.width * microRow.peakVal; color: microRow.modelData.accentColor }
                                     }
                                 }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.focusInstrument(microRow.modelData.index); onDoubleClicked: backend.zoomInstrument(microRow.modelData.index) }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: backend.focusInstrument(microRow.modelData.index)
+                                    onDoubleClicked: backend.zoomInstrument(microRow.modelData.index)
+                                    onWheel: function(w) {
+                                        var d = w.pixelDelta.y !== 0 ? (-w.pixelDelta.y / 320.0) : (-w.angleDelta.y / 2400.0)
+                                        d = Math.max(-0.08, Math.min(0.08, d))
+                                        backend.setInstrumentVolume(microRow.modelData.index, microRow.volVal + d)
+                                        w.accepted = true
+                                    }
+                                }
                             }
                             Rectangle {
                                 width: 34; height: 20; radius: 3; color: "#22222e"; border.width: 1; border.color: win.routeColor(microRow.routeMode)
@@ -778,6 +799,7 @@ ApplicationWindow {
                         visible: backend.instrumentCount > 0
                         contentWidth: Math.max(width, fullMixerRow.implicitWidth)
                         contentHeight: height
+                        interactive: fullMixerRow.implicitWidth > width
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
 
@@ -800,14 +822,18 @@ ApplicationWindow {
                                     readonly property string routeLbl: (backend.mixTick, backend.instrumentRouteLabel(modelData.index))
                                     readonly property real sendT: (backend.mixTick, backend.instrumentSendTape(modelData.index))
                                     readonly property real sendC: (backend.mixTick, backend.instrumentSendChorus(modelData.index))
+                                    readonly property bool isFocused: (backend.metaTick, backend.instrumentFocused(modelData.index))
+                                    readonly property bool isFullscreen: (backend.metaTick, backend.instrumentFullscreen(modelData.index))
+                                    readonly property string presetTxt: (backend.metaTick, backend.instrumentPreset(modelData.index))
+                                    readonly property string tileBadgeTxt: (backend.metaTick, backend.instrumentTileBadge(modelData.index))
                                     readonly property bool selected: backend.selectedInstrument === modelData.index
 
                                     width: 222
                                     height: fullMixerRow.height
                                     radius: theme.radius
-                                    color: modelData.windowFocused ? "#20202b" : "#191921"
-                                    border.width: (selected || modelData.windowFocused) ? 2 : 1
-                                    border.color: modelData.windowFocused ? modelData.accentColor : (selected ? theme.accent : "#2c2c38")
+                                    color: isFocused ? "#20202b" : "#191921"
+                                    border.width: (selected || isFocused) ? 2 : 1
+                                    border.color: isFocused ? modelData.accentColor : (selected ? theme.accent : "#2c2c38")
 
                                     Rectangle {
                                         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 1
@@ -829,17 +855,17 @@ ApplicationWindow {
                                                 ColumnLayout {
                                                     Layout.fillWidth: true; spacing: 1
                                                     Text { Layout.fillWidth: true; text: stripCard.modelData.instanceLabel; color: "#f4f4fa"; font.pixelSize: 13; font.weight: Font.Black; elide: Text.ElideRight }
-                                                    Text { Layout.fillWidth: true; text: stripCard.modelData.preset.length > 0 ? stripCard.modelData.preset : stripCard.modelData.kind; color: "#8e8ea2"; font.pixelSize: 10; elide: Text.ElideRight }
+                                                    Text { Layout.fillWidth: true; text: stripCard.presetTxt.length > 0 ? stripCard.presetTxt : stripCard.modelData.kind; color: "#8e8ea2"; font.pixelSize: 10; elide: Text.ElideRight }
                                                 }
                                                 Rectangle {
-                                                    visible: stripCard.modelData.tileBadge.length > 0
+                                                    visible: stripCard.tileBadgeTxt.length > 0
                                                     width: tileBadgeLbl.implicitWidth + 10; height: 20; radius: Math.min(3, theme.radius)
-                                                    color: stripCard.modelData.windowFullscreen ? theme.accent : "#242430"
-                                                    border.width: 1; border.color: stripCard.modelData.windowFocused ? stripCard.modelData.accentColor : "#363646"
+                                                    color: stripCard.isFullscreen ? theme.accent : "#242430"
+                                                    border.width: 1; border.color: stripCard.isFocused ? stripCard.modelData.accentColor : "#363646"
                                                     Text {
                                                         id: tileBadgeLbl; anchors.centerIn: parent
-                                                        text: stripCard.modelData.workspaceId > 0 ? ("W" + stripCard.modelData.workspaceId + "·" + stripCard.modelData.tileBadge) : stripCard.modelData.tileBadge
-                                                        color: stripCard.modelData.windowFullscreen ? theme.accentForeground : "#c8c8d8"
+                                                        text: stripCard.tileBadgeTxt
+                                                        color: stripCard.isFullscreen ? theme.accentForeground : "#c8c8d8"
                                                         font.pixelSize: 9; font.family: "monospace"; font.weight: Font.Black
                                                     }
                                                 }
@@ -904,22 +930,44 @@ ApplicationWindow {
                                             Item {
                                                 id: faderTrack
                                                 Layout.fillWidth: true; Layout.fillHeight: true
+                                                readonly property real capH: 18
                                                 Rectangle {
                                                     anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.bottom: parent.bottom
-                                                    width: 10; radius: 3; color: "#0e0e13"; border.width: 1; border.color: "#2c2c38"
+                                                    anchors.topMargin: faderTrack.capH * 0.5; anchors.bottomMargin: faderTrack.capH * 0.5
+                                                    width: 10; radius: 3; color: "#0e0e13"; border.width: 1
+                                                    border.color: (faderMouse.pressed || faderMouse.containsMouse) ? stripCard.modelData.accentColor : "#2c2c38"
                                                     Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 1; height: Math.max(0, (parent.height - 2) * stripCard.volVal); radius: 2; color: stripCard.modelData.accentColor; opacity: stripCard.isAudible ? 0.85 : 0.3 }
                                                 }
                                                 Rectangle {
                                                     anchors.horizontalCenter: parent.horizontalCenter
                                                     y: Math.max(0, Math.min(parent.height - height, (1.0 - stripCard.volVal) * (parent.height - height)))
-                                                    width: 36; height: 16; radius: Math.min(3, theme.radius); color: "#2c2c38"; border.width: 2; border.color: stripCard.modelData.accentColor
-                                                    Rectangle { anchors.centerIn: parent; width: 20; height: 2; color: "#ffffff" }
+                                                    width: 40; height: faderTrack.capH; radius: Math.min(3, theme.radius)
+                                                    color: faderMouse.pressed ? "#3a3a4c" : (faderMouse.containsMouse ? "#323242" : "#2c2c38")
+                                                    border.width: 2; border.color: (faderMouse.pressed || faderMouse.containsMouse) ? "#ffffff" : stripCard.modelData.accentColor
+                                                    Rectangle { anchors.centerIn: parent; width: 22; height: 2; color: "#ffffff" }
                                                 }
                                                 MouseArea {
-                                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor; preventStealing: true
-                                                    function updateFromY(my) { backend.setInstrumentVolume(stripCard.modelData.index, 1.0 - Math.max(0.0, Math.min(1.0, my / Math.max(1.0, faderTrack.height)))) }
+                                                    id: faderMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.SizeVerCursor
+                                                    preventStealing: true
+                                                    function updateFromY(my) {
+                                                        var travel = Math.max(1.0, faderTrack.height - faderTrack.capH)
+                                                        var norm = 1.0 - Math.max(0.0, Math.min(1.0, (my - faderTrack.capH * 0.5) / travel))
+                                                        backend.setInstrumentVolume(stripCard.modelData.index, norm)
+                                                    }
                                                     onPressed: function(m) { backend.selectInstrument(stripCard.modelData.index); updateFromY(m.y) }
                                                     onPositionChanged: function(m) { if (pressed) updateFromY(m.y) }
+                                                    onDoubleClicked: backend.setInstrumentVolume(stripCard.modelData.index, 0.85)
+                                                    onWheel: function(wheel) {
+                                                        var d = 0.0
+                                                        if (wheel.pixelDelta.y !== 0) d = -wheel.pixelDelta.y / 320.0
+                                                        else if (wheel.angleDelta.y !== 0) d = -wheel.angleDelta.y / 2400.0
+                                                        d = Math.max(-0.08, Math.min(0.08, d))
+                                                        backend.setInstrumentVolume(stripCard.modelData.index, stripCard.volVal + d)
+                                                        wheel.accepted = true
+                                                    }
                                                 }
                                             }
                                             Column {
@@ -964,8 +1012,8 @@ ApplicationWindow {
                                             }
                                             Rectangle {
                                                 Layout.fillWidth: true; Layout.preferredHeight: 24; radius: Math.min(4, theme.radius)
-                                                color: stripCard.modelData.windowFullscreen ? theme.accent : "#1e1e28"; border.width: 1; border.color: stripCard.modelData.windowFullscreen ? theme.accent : "#323242"
-                                                Text { anchors.centerIn: parent; text: qsTr("Zoom ⛶"); color: stripCard.modelData.windowFullscreen ? theme.accentForeground : "#d4d4e4"; font.pixelSize: 10; font.weight: Font.DemiBold }
+                                                color: stripCard.isFullscreen ? theme.accent : "#1e1e28"; border.width: 1; border.color: stripCard.isFullscreen ? theme.accent : "#323242"
+                                                Text { anchors.centerIn: parent; text: qsTr("Zoom ⛶"); color: stripCard.isFullscreen ? theme.accentForeground : "#d4d4e4"; font.pixelSize: 10; font.weight: Font.DemiBold }
                                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.zoomInstrument(stripCard.modelData.index) }
                                             }
                                         }
@@ -1208,6 +1256,7 @@ ApplicationWindow {
                         anchors.fill: parent; anchors.margins: 8
                         visible: backend.instrumentCount > 0
                         contentWidth: width; contentHeight: mediumMixerCol.implicitHeight
+                        interactive: contentHeight > height
                         clip: true; boundsBehavior: Flickable.StopAtBounds
 
                         Column {
@@ -1224,9 +1273,11 @@ ApplicationWindow {
                                     readonly property int routeMode: (backend.mixTick, backend.instrumentRouteMode(modelData.index))
                                     readonly property real sendT: (backend.mixTick, backend.instrumentSendTape(modelData.index))
                                     readonly property real sendC: (backend.mixTick, backend.instrumentSendChorus(modelData.index))
+                                    readonly property bool isFocused: (backend.metaTick, backend.instrumentFocused(modelData.index))
+                                    readonly property string presetTxt: (backend.metaTick, backend.instrumentPreset(modelData.index))
                                     width: mediumMixerCol.width; height: 54; radius: theme.radius
-                                    color: modelData.windowFocused ? "#232330" : "#1a1a22"
-                                    border.width: modelData.windowFocused ? 2 : 1; border.color: modelData.windowFocused ? modelData.accentColor : "#2d2d3a"
+                                    color: isFocused ? "#232330" : "#1a1a22"
+                                    border.width: isFocused ? 2 : 1; border.color: isFocused ? modelData.accentColor : "#2d2d3a"
 
                                     RowLayout {
                                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 7
@@ -1240,7 +1291,7 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: false; Layout.preferredWidth: 100; Layout.maximumWidth: 116; spacing: 1
                                             Text { Layout.fillWidth: true; text: medStrip.modelData.instanceLabel; color: medStrip.isAudible ? "#f2f2f8" : "#6c6c7c"; font.pixelSize: 12; font.weight: Font.Black; elide: Text.ElideRight }
-                                            Text { Layout.fillWidth: true; text: medStrip.modelData.preset.length > 0 ? medStrip.modelData.preset : medStrip.modelData.kind; color: "#8a8a9e"; font.pixelSize: 9; elide: Text.ElideRight }
+                                            Text { Layout.fillWidth: true; text: medStrip.presetTxt.length > 0 ? medStrip.presetTxt : medStrip.modelData.kind; color: "#8a8a9e"; font.pixelSize: 9; elide: Text.ElideRight }
                                         }
 
                                         // Direct route pill.
@@ -1254,38 +1305,80 @@ ApplicationWindow {
                                         Column {
                                             Layout.fillWidth: false; Layout.preferredWidth: 58; spacing: 4
                                             Item {
-                                                id: medSendT; width: 58; height: 10
-                                                Rectangle { anchors.fill: parent; radius: 2; color: "#101016"; border.width: 1; border.color: "#382c20" }
+                                                id: medSendT; width: 58; height: 11
+                                                Rectangle { anchors.fill: parent; radius: 2; color: "#101016"; border.width: 1; border.color: (medSendTMouse.pressed || medSendTMouse.containsMouse) ? "#FF9100" : "#382c20" }
                                                 Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.margins: 1; width: (parent.width - 2) * ((medStrip.routeMode === 1 || medStrip.routeMode === 3) ? 1.0 : medStrip.sendT); color: "#FF9100" }
                                                 MouseArea {
-                                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor; preventStealing: true
+                                                    id: medSendTMouse
+                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeHorCursor; preventStealing: true
                                                     onPressed: function(m) { backend.setInstrumentSendTape(medStrip.modelData.index, Math.max(0, Math.min(1, m.x / medSendT.width))) }
                                                     onPositionChanged: function(m) { if (pressed) backend.setInstrumentSendTape(medStrip.modelData.index, Math.max(0, Math.min(1, m.x / medSendT.width))) }
+                                                    onDoubleClicked: backend.setInstrumentSendTape(medStrip.modelData.index, 0.0)
+                                                    onWheel: function(w) {
+                                                        var d = w.pixelDelta.y !== 0 ? (-w.pixelDelta.y / 320.0) : (-w.angleDelta.y / 2400.0)
+                                                        d = Math.max(-0.08, Math.min(0.08, d))
+                                                        backend.setInstrumentSendTape(medStrip.modelData.index, medStrip.sendT + d)
+                                                        w.accepted = true
+                                                    }
                                                 }
                                             }
                                             Item {
-                                                id: medSendC; width: 58; height: 10
-                                                Rectangle { anchors.fill: parent; radius: 2; color: "#101016"; border.width: 1; border.color: "#302444" }
+                                                id: medSendC; width: 58; height: 11
+                                                Rectangle { anchors.fill: parent; radius: 2; color: "#101016"; border.width: 1; border.color: (medSendCMouse.pressed || medSendCMouse.containsMouse) ? "#BB86FC" : "#302444" }
                                                 Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.margins: 1; width: (parent.width - 2) * ((medStrip.routeMode === 2 || medStrip.routeMode === 3) ? 1.0 : medStrip.sendC); color: "#BB86FC" }
                                                 MouseArea {
-                                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor; preventStealing: true
+                                                    id: medSendCMouse
+                                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeHorCursor; preventStealing: true
                                                     onPressed: function(m) { backend.setInstrumentSendChorus(medStrip.modelData.index, Math.max(0, Math.min(1, m.x / medSendC.width))) }
                                                     onPositionChanged: function(m) { if (pressed) backend.setInstrumentSendChorus(medStrip.modelData.index, Math.max(0, Math.min(1, m.x / medSendC.width))) }
+                                                    onDoubleClicked: backend.setInstrumentSendChorus(medStrip.modelData.index, 0.0)
+                                                    onWheel: function(w) {
+                                                        var d = w.pixelDelta.y !== 0 ? (-w.pixelDelta.y / 320.0) : (-w.angleDelta.y / 2400.0)
+                                                        d = Math.max(-0.08, Math.min(0.08, d))
+                                                        backend.setInstrumentSendChorus(medStrip.modelData.index, medStrip.sendC + d)
+                                                        w.accepted = true
+                                                    }
                                                 }
                                             }
                                         }
 
                                         Item {
-                                            id: medFader; Layout.fillWidth: true; Layout.minimumWidth: 70; Layout.preferredHeight: 26
+                                            id: medFader; Layout.fillWidth: true; Layout.minimumWidth: 70; Layout.preferredHeight: 28
+                                            readonly property real capW: 12
                                             Rectangle {
-                                                anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 10; radius: 3; color: "#0e0e13"; border.width: 1; border.color: "#2c2c38"
-                                                Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.margins: 1; width: (parent.width - 2) * medStrip.volVal; radius: 2; color: medStrip.modelData.accentColor; opacity: medStrip.isAudible ? 0.5 : 0.2 }
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                anchors.left: parent.left; anchors.right: parent.right
+                                                anchors.leftMargin: medFader.capW * 0.5; anchors.rightMargin: medFader.capW * 0.5
+                                                height: 10; radius: 3; color: "#0e0e13"; border.width: 1
+                                                border.color: (medFaderMouse.pressed || medFaderMouse.containsMouse) ? medStrip.modelData.accentColor : "#2c2c38"
+                                                Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.margins: 1; width: (parent.width - 2) * medStrip.volVal; radius: 2; color: medStrip.modelData.accentColor; opacity: medStrip.isAudible ? 0.55 : 0.2 }
                                                 Rectangle { anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 1; height: 3; width: (parent.width - 2) * medStrip.peakVal; color: "#ffffff" }
                                             }
+                                            Rectangle {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                x: Math.max(0, Math.min(parent.width - width, medStrip.volVal * (parent.width - width)))
+                                                width: medFader.capW; height: 22; radius: 3
+                                                color: medFaderMouse.pressed ? "#3a3a4c" : (medFaderMouse.containsMouse ? "#323242" : "#2c2c38")
+                                                border.width: 2; border.color: (medFaderMouse.pressed || medFaderMouse.containsMouse) ? "#ffffff" : medStrip.modelData.accentColor
+                                                Rectangle { anchors.centerIn: parent; width: 2; height: 12; color: "#ffffff" }
+                                            }
                                             MouseArea {
-                                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor; preventStealing: true
-                                                function setFromX(mx) { backend.setInstrumentVolume(medStrip.modelData.index, Math.max(0, Math.min(1, mx / Math.max(1, medFader.width)))) }
-                                                onPressed: function(m) { setFromX(m.x) }; onPositionChanged: function(m) { if (pressed) setFromX(m.x) }
+                                                id: medFaderMouse
+                                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SizeHorCursor; preventStealing: true
+                                                function setFromX(mx) {
+                                                    var travel = Math.max(1.0, medFader.width - medFader.capW)
+                                                    var norm = Math.max(0.0, Math.min(1.0, (mx - medFader.capW * 0.5) / travel))
+                                                    backend.setInstrumentVolume(medStrip.modelData.index, norm)
+                                                }
+                                                onPressed: function(m) { backend.selectInstrument(medStrip.modelData.index); setFromX(m.x) }
+                                                onPositionChanged: function(m) { if (pressed) setFromX(m.x) }
+                                                onDoubleClicked: backend.setInstrumentVolume(medStrip.modelData.index, 0.85)
+                                                onWheel: function(w) {
+                                                    var d = w.pixelDelta.y !== 0 ? (-w.pixelDelta.y / 320.0) : (-w.angleDelta.y / 2400.0)
+                                                    d = Math.max(-0.08, Math.min(0.08, d))
+                                                    backend.setInstrumentVolume(medStrip.modelData.index, medStrip.volVal + d)
+                                                    w.accepted = true
+                                                }
                                             }
                                         }
 

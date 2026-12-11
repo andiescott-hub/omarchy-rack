@@ -68,6 +68,7 @@ class Backend : public QObject {
     Q_PROPERTY(double masterPeak READ masterPeak NOTIFY metersChanged)
     Q_PROPERTY(int meterTick READ meterTick NOTIFY metersChanged)
     Q_PROPERTY(int mixTick READ mixTick NOTIFY mixChanged)
+    Q_PROPERTY(int metaTick READ metaTick NOTIFY metaChanged)
     Q_PROPERTY(QString sessionName READ sessionName NOTIFY stateChanged)
     Q_PROPERTY(QString filePath READ filePath NOTIFY fileChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
@@ -134,6 +135,7 @@ public:
     double masterPeak() const { return m_masterPeak; }
     int meterTick() const { return m_meterTick; }
     int mixTick() const { return m_mixTick; }
+    int metaTick() const { return m_metaTick; }
     QString sessionName() const { return m_sessionName; }
     QString filePath() const { return m_filePath; }
     bool dirty() const { return m_dirty; }
@@ -215,6 +217,10 @@ public:
     Q_INVOKABLE double instrumentVolume(int index) const;
     Q_INVOKABLE bool instrumentMuted(int index) const;
     Q_INVOKABLE bool instrumentSolo(int index) const;
+    Q_INVOKABLE QString instrumentPreset(int index) const;
+    Q_INVOKABLE bool instrumentFocused(int index) const;
+    Q_INVOKABLE bool instrumentFullscreen(int index) const;
+    Q_INVOKABLE QString instrumentTileBadge(int index) const;
     Q_INVOKABLE int instrumentRouteMode(int index) const;
     Q_INVOKABLE QString instrumentRouteLabel(int index) const;
     Q_INVOKABLE void setInstrumentRouteMode(int index, int mode);
@@ -283,6 +289,7 @@ signals:
     void fxChanged();
     void metersChanged();
     void mixChanged();
+    void metaChanged();
     void fileChanged();
     void dirtyChanged();
     void undoStackChanged();
@@ -316,7 +323,7 @@ private:
 
     int indexOfBusName(const QString &busName) const;
     void recomputeInstanceLabels();
-    void syncHyprInfoIntoInstruments();
+    bool syncHyprInfoIntoInstruments();
     void broadcastClockNow();
     void pushAllMixStates();
     void tickVisualClock();
@@ -349,6 +356,7 @@ private:
     double m_chorusPeak = 0.0;
     int m_meterTick = 0;
     int m_mixTick = 0;
+    int m_metaTick = 0;
 
     QVector<ConnectedInstrument> m_instruments;
     int m_selectedInstrument = -1;
