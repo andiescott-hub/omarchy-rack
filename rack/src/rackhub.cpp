@@ -69,6 +69,17 @@ void RackHub::sendMixToInstrument(const ConnectedInstrument &inst, double rackGa
     QDBusConnection::sessionBus().asyncCall(msg);
 }
 
+void RackHub::sendBusRoutingToInstrument(const ConnectedInstrument &inst, double sendRackGain) {
+    if (!m_dbusActive || inst.busName.isEmpty() || inst.busName.startsWith("mock:"))
+        return;
+
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        inst.busName, inst.objectPath, QString::fromLatin1(RackProtocol::kInstrumentInterface),
+        QStringLiteral("applyBusRouting"));
+    msg << inst.shmSlot << inst.routeMode << inst.sendTape << inst.sendChorus << sendRackGain;
+    QDBusConnection::sessionBus().asyncCall(msg);
+}
+
 QString RackHub::fetchInstrumentState(const ConnectedInstrument &inst) const {
     if (!m_dbusActive || inst.busName.isEmpty() || inst.busName.startsWith("mock:"))
         return {};

@@ -4,6 +4,7 @@
 #include <QtTest>
 #include <cmath>
 
+#include "audiobus.h"
 #include "backend.h"
 #include "cli.h"
 #include "filepicker.h"
@@ -158,6 +159,86 @@ private slots:
         QCOMPARE(Cli::runHeadless({"303", "check", pat, "--json"}), 0);
         QCOMPARE(Cli::runHeadless({"303", "export", pat, wav, "--bars", "1", "--json"}), 0);
         QVERIFY(QFileInfo::exists(wav));
+    }
+
+    void tuningCoversFullPlusMinusOneOctave() {
+        auto measureHz = [](float tuningNorm) -> double {
+            Synth303 s;
+            Synth303Params p = s.params();
+            p.waveform = 0; // saw
+            p.tuning = tuningNorm;
+            p.cutoff = 1.0f;
+            p.resonance = 0.0f;
+            p.envMod = 0.0f;
+            p.subOsc = 0.0f;
+            p.drive = 0.0f;
+            p.volume = 0.9f;
+            s.setParams(p);
+            s.triggerNote(45, false, false, 20000); // A2 = 110 Hz at tuning 0.5
+            QVector<float> buf(12000 * 2, 0.0f);
+            s.renderFrames(buf.data(), 12000);
+            // Count positive-going zero crossings in steady state [2000..10000].
+            int crossings = 0;
+            int first = -1, last = -1;
+            for (int i = 2000; i < 10000; ++i) {
+                if (buf[(i - 1) * 2] <= 0.0f && buf[i * 2] > 0.0f) {
+                    if (first < 0) first = i;
+                    last = i;
+                    ++crossings;
+                }
+            }
+            if (crossings < 2 || last <= first) return 0.0;
+            return static_cast<double>(crossings - 1) * Synth303::SampleRate / static_cast<double>(last - first);
+        };
+
+        const double hzDown = measureHz(0.0f); // -12 st = 55 Hz
+        const double hzMid = measureHz(0.5f);  //   0 st = 110 Hz
+        const double hzUp = measureHz(1.0f);   // +12 st = 220 Hz
+        QVERIFY2(std::abs(hzMid - 110.0) < 3.0, qPrintable(QString("Expected ~110 Hz, got %1").arg(hzMid)));
+        QVERIFY2(std::abs(hzDown - 55.0) < 2.5, qPrintable(QString("Expected ~55 Hz (-1 oct), got %1").arg(hzDown)));
+        QVERIFY2(std::abs(hzUp - 220.0) < 5.0, qPrintable(QString("Expected ~220 Hz (+1 oct), got %1").arg(hzUp)));
+    }
+
+    void fxBusSendAndDirectRouteTransferAudio() {
+        const QByteArray testShm = "/omarchy_303_bus_test";
+        qputenv("OMARCHY_RACK_AUDIO_BUS", testShm);
+
+        RackAudioBus::Host host;
+        QVERIFY(host.open(testShm.constData()));
+        const int slot = host.allocateSlot();
+        QVERIFY(slot >= 0);
+
+        Backend backend(nullptr, false);
+        backend.loadPreset("Acid Warehouse");
+        backend.applyExternalBusRouting(slot, RackAudioBus::RouteTape, 0.0, 0.4, 1.0);
+        backend.start();
+
+        // Warm up gain ramp so dry drops to ~0 and tape/chorus reach targets.
+        QByteArray pcm(2048 * 4, 0);
+        backend.generateAudioBytes(pcm.data(), pcm.size());
+        backend.generateAudioBytes(pcm.data(), pcm.size());
+
+        // Dry output on RouteTape should now be essentially silent.
+        const auto *samples = reinterpret_cast<const qint16 *>(pcm.constData());
+        int dryMax = 0;
+        for (int i = 0; i < 2048 * 2; ++i)
+            dryMax = std::max(dryMax, std::abs(static_cast<int>(samples[i])));
+        QVERIFY2(dryMax < 400, qPrintable(QString("Expected dry bypassed on RouteTape, got max=%1").arg(dryMax)));
+
+        // Host must have received audible stereo signal on Tape (100% direct) & Chorus (40% send)!
+        QVector<float> tapeIn(2048 * 2, 0.0f), chorIn(2048 * 2, 0.0f);
+        host.consumeAndSum(tapeIn.data(), chorIn.data(), 2048);
+        float tapePeak = 0.0f, chorPeak = 0.0f;
+        for (int i = 0; i < 2048 * 2; ++i) {
+            tapePeak = std::max(tapePeak, std::abs(tapeIn[i]));
+            chorPeak = std::max(chorPeak, std::abs(chorIn[i]));
+        }
+        QVERIFY2(tapePeak > 0.05f, "Direct RouteTape should feed loud audio to Tape bus");
+        QVERIFY2(chorPeak > 0.015f, "Parallel Chorus send should feed audio to Chorus bus");
+
+        backend.applyExternalBusRouting(-1, RackAudioBus::RouteMain, 0.0, 0.0, 1.0);
+        host.close();
+        qunsetenv("OMARCHY_RACK_AUDIO_BUS");
     }
 
     void themeAndTranslatorBasics() {

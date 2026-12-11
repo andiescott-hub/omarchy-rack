@@ -28,6 +28,12 @@ struct ConnectedInstrument {
     bool supportsRender = true;
     QString filePath;
 
+    // Shared-memory FX bus routing (Bus A = Tape Delay, Bus B = Chorus).
+    int shmSlot = -1;
+    int routeMode = 0; // 0=MAIN, 1=TAPE, 2=CHORUS, 3=BOTH
+    double sendTape = 0.0;
+    double sendChorus = 0.0;
+
     // Populated by HyprlandBridge when running under Hyprland.
     QString hyprAddress;
     int workspaceId = -1;
@@ -50,6 +56,7 @@ public:
 
     void broadcastClock(const RackProtocol::ClockState &state);
     void sendMixToInstrument(const ConnectedInstrument &inst, double rackGain);
+    void sendBusRoutingToInstrument(const ConnectedInstrument &inst, double sendRackGain);
     QString fetchInstrumentState(const ConnectedInstrument &inst) const;
     bool pushInstrumentState(const ConnectedInstrument &inst, const QString &stateJson) const;
     bool renderInstrumentWav(const ConnectedInstrument &inst, const QString &wavPath, int bars,

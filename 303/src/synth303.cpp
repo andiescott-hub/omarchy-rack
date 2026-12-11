@@ -137,7 +137,7 @@ float Synth303::renderFrames(float *outStereo, int frames) {
         return 0.0f;
 
     const float sr = static_cast<float>(SampleRate);
-    const float tuneSemis = (m_params.tuning - 0.5f) * 14.0f; // -7 .. +7 semitones
+    const float tuneSemis = (m_params.tuning - 0.5f) * 24.0f; // -12 .. +12 semitones (±1 octave)
     const float glideCoeff = 1.0f - std::exp(-1.0f / (0.058f * sr)); // ~58 ms RC slide
 
     // Cutoff base 55 Hz .. 5200 Hz logarithmically.

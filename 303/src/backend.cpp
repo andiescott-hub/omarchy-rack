@@ -105,10 +105,19 @@ Backend::Backend(FilePicker *picker, bool enableAudio, QObject *parent)
                 m_rackLinked = linked;
                 if (!linked) {
                     m_rackGainTarget = 1.0;
+                    m_rackSendGainTarget = 1.0;
                     m_rackMuted = false;
                     m_rackSolo = false;
+                    m_shmSlot = -1;
+                    m_routeMode = RackAudioBus::RouteMain;
+                    m_sendTape = 0.0;
+                    m_sendChorus = 0.0;
                     m_syncClockLocked = false;
                 }
+            }
+            if (!linked) {
+                QMutexLocker busLock(&m_busMutex);
+                m_busProducer.detach();
             }
             setStatus(linked ? tr("Linked to rack") : tr("Standalone mode"));
             emit rackSyncChanged();
@@ -116,6 +125,7 @@ Backend::Backend(FilePicker *picker, bool enableAudio, QObject *parent)
         connect(m_rackClient, &RackClient::clockReceived, this,
                 [this](const RackProtocol::ClockState &clock) { applyExternalClock(clock, false); });
         connect(m_rackClient, &RackClient::mixReceived, this, &Backend::applyExternalMix);
+        connect(m_rackClient, &RackClient::busRoutingReceived, this, &Backend::applyExternalBusRouting);
 
         if (m_rackClient->linked()) {
             m_rackLinked = true;
@@ -147,6 +157,10 @@ Backend::~Backend() {
     if (m_pulseOutput) {
         m_pulseOutput->close();
         m_pulseOutput.reset();
+    }
+    {
+        QMutexLocker busLock(&m_busMutex);
+        m_busProducer.detach();
     }
 }
 
@@ -454,12 +468,22 @@ qint64 Backend::generateAudioBytes(char *data, qint64 maxBytes) {
     QVector<float> floatBuf(totalFrames * 2);
     int stepChangedTo = -2;
     float peak = 0.0f;
-    double targetRackGain = 1.0;
+    double targetDryGain = 1.0;
+    double targetTapeFeed = 0.0;
+    double targetChorusFeed = 0.0;
+    int shmSlotSnapshot = -1;
     bool linkedSnapshot = false;
 
     {
         QMutexLocker locker(&m_audioMutex);
-        targetRackGain = m_rackGainTarget;
+        targetDryGain = (m_routeMode == RackAudioBus::RouteMain) ? m_rackGainTarget : 0.0;
+        const double tapeAmt = (m_routeMode == RackAudioBus::RouteTape || m_routeMode == RackAudioBus::RouteBoth)
+                                   ? 1.0 : m_sendTape;
+        const double chorusAmt = (m_routeMode == RackAudioBus::RouteChorus || m_routeMode == RackAudioBus::RouteBoth)
+                                     ? 1.0 : m_sendChorus;
+        targetTapeFeed = m_rackSendGainTarget * tapeAmt;
+        targetChorusFeed = m_rackSendGainTarget * chorusAmt;
+        shmSlotSnapshot = m_shmSlot;
         linkedSnapshot = m_rackLinked;
         int framesRemaining = totalFrames;
         int frameOffset = 0;
@@ -569,17 +593,47 @@ qint64 Backend::generateAudioBytes(char *data, qint64 maxBytes) {
     }
 
     auto *outPcm = reinterpret_cast<qint16 *>(data);
+    const bool pushBus = (shmSlotSnapshot >= 0);
+    QVector<float> tapeBuf;
+    QVector<float> chorusBuf;
+    if (pushBus) {
+        tapeBuf.resize(totalFrames * 2);
+        chorusBuf.resize(totalFrames * 2);
+    }
+
     float postPeak = 0.0f;
     for (int f = 0; f < totalFrames; ++f) {
-        m_rackGainCurrent += (targetRackGain - m_rackGainCurrent) * 0.0045;
-        const float g = static_cast<float>(m_rackGainCurrent);
-        const float l = std::clamp(floatBuf[f * 2] * g, -1.0f, 1.0f);
-        const float r = std::clamp(floatBuf[f * 2 + 1] * g, -1.0f, 1.0f);
-        postPeak = std::max(postPeak, std::max(std::abs(l), std::abs(r)));
+        m_rackGainCurrent += (targetDryGain - m_rackGainCurrent) * 0.0045;
+        m_tapeFeedCurrent += (targetTapeFeed - m_tapeFeedCurrent) * 0.0045;
+        m_chorusFeedCurrent += (targetChorusFeed - m_chorusFeedCurrent) * 0.0045;
+        const float dryG = static_cast<float>(m_rackGainCurrent);
+        const float tapeG = static_cast<float>(m_tapeFeedCurrent);
+        const float chorG = static_cast<float>(m_chorusFeedCurrent);
+
+        const float srcL = floatBuf[f * 2];
+        const float srcR = floatBuf[f * 2 + 1];
+
+        const float l = std::clamp(srcL * dryG, -1.0f, 1.0f);
+        const float r = std::clamp(srcR * dryG, -1.0f, 1.0f);
         outPcm[f * 2] = static_cast<qint16>(std::lrint(l * 32767.0f));
         outPcm[f * 2 + 1] = static_cast<qint16>(std::lrint(r * 32767.0f));
+
+        if (pushBus) {
+            tapeBuf[f * 2] = srcL * tapeG;
+            tapeBuf[f * 2 + 1] = srcR * tapeG;
+            chorusBuf[f * 2] = srcL * chorG;
+            chorusBuf[f * 2 + 1] = srcR * chorG;
+        }
+
+        const float meterG = std::max({dryG, tapeG, chorG});
+        postPeak = std::max(postPeak, std::max(std::abs(srcL), std::abs(srcR)) * meterG);
     }
     peak = postPeak;
+
+    if (pushBus) {
+        QMutexLocker busLock(&m_busMutex);
+        m_busProducer.pushFrames(shmSlotSnapshot, tapeBuf.constData(), chorusBuf.constData(), totalFrames);
+    }
 
     const bool meterDue = (nowMs - m_lastUiMeterPostMs) >= 33;
     if (stepChangedTo >= -1 || (meterDue && (peak > 0.005f || m_peakLevel > 0.005 || linkedSnapshot))) {
@@ -721,6 +775,28 @@ void Backend::applyExternalMix(double channelVolume, bool muted, bool solo, doub
         emit stateChanged();
     }
     emit rackSyncChanged();
+}
+
+void Backend::applyExternalBusRouting(int shmSlot, int routeMode, double sendTape, double sendChorus,
+                                      double sendRackGain) {
+    {
+        QMutexLocker busLock(&m_busMutex);
+        if (shmSlot >= 0) {
+            if (!m_busProducer.isAttached() || !m_busProducer.isHubAlive())
+                m_busProducer.attach();
+        } else {
+            m_busProducer.detach();
+        }
+    }
+    {
+        QMutexLocker locker(&m_audioMutex);
+        m_shmSlot = shmSlot;
+        m_routeMode = std::clamp(routeMode, static_cast<int>(RackAudioBus::RouteMain),
+                                 static_cast<int>(RackAudioBus::RouteBoth));
+        m_sendTape = std::clamp(sendTape, 0.0, 1.0);
+        m_sendChorus = std::clamp(sendChorus, 0.0, 1.0);
+        m_rackSendGainTarget = std::clamp(sendRackGain, 0.0, 1.5);
+    }
 }
 
 void Backend::setBpm(double bpm) {

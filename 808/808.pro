@@ -6,6 +6,7 @@ TARGET = 808
 TEMPLATE = app
 
 HEADERS += \
+    src/audiobus.h \
     src/backend.h \
     src/cli.h \
     src/filepicker.h \
@@ -19,6 +20,7 @@ HEADERS += \
 
 SOURCES += \
     src/main.cpp \
+    src/audiobus.cpp \
     src/backend.cpp \
     src/cli.cpp \
     src/portalfilepicker.cpp \

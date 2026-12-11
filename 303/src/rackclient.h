@@ -61,6 +61,7 @@ public:
 public slots:
     // D-Bus methods invoked by `rack` on this instrument.
     void applyMix(double channelVolume, bool muted, bool solo, double rackGain);
+    void applyBusRouting(int shmSlot, int routeMode, double sendTape, double sendChorus, double sendRackGain);
     void loadPresetByName(const QString &preset);
     QString getStateJson();
     bool applyStateJson(const QString &stateJson);
@@ -77,6 +78,7 @@ signals:
     void syncEnabledChanged(bool enabled);
     void clockReceived(const RackProtocol::ClockState &clock);
     void mixReceived(double channelVolume, bool muted, bool solo, double rackGain);
+    void busRoutingReceived(int shmSlot, int routeMode, double sendTape, double sendChorus, double sendRackGain);
 
 private:
     void tryRegisterWithHub();

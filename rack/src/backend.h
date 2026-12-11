@@ -1,16 +1,26 @@
 #pragma once
 
+#include "audiobus.h"
 #include "filepicker.h"
+#include "fxdsp.h"
 #include "hyprland.h"
+#include "pulseoutput.h"
 #include "rackhub.h"
 #include "rackprotocol.h"
 
+#include <QAudioDevice>
+#include <QHash>
 #include <QJsonObject>
+#include <QMediaDevices>
+#include <QMutex>
 #include <QObject>
+#include <QProcess>
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
 #include <QVector>
+#include <atomic>
+#include <memory>
 
 struct RackUndoSnapshot {
     double bpm = 124.0;
@@ -21,6 +31,8 @@ struct RackUndoSnapshot {
     bool chainAB = false;
     double masterVolume = 0.85;
     QString sessionName;
+    TapeDelayParams tape;
+    ChorusParams chorus;
 
     bool operator==(const RackUndoSnapshot &other) const;
     bool operator!=(const RackUndoSnapshot &other) const { return !(*this == other); }
@@ -31,6 +43,9 @@ struct PendingRestore {
     double volume = 0.85;
     bool muted = false;
     bool solo = false;
+    int routeMode = RackAudioBus::RouteMain;
+    double sendTape = 0.0;
+    double sendChorus = 0.0;
     QString stateJson;
 };
 
@@ -67,6 +82,35 @@ class Backend : public QObject {
     Q_PROPERTY(int selectedInstrument READ selectedInstrument WRITE selectInstrument NOTIFY selectedInstrumentChanged)
     Q_PROPERTY(QVariantList availableLaunchers READ availableLaunchersVariant NOTIFY launchersChanged)
     Q_PROPERTY(int revision READ revision NOTIFY stateChanged)
+
+    // Bus A — Tape Delay FX properties.
+    Q_PROPERTY(int tapeSyncDivision READ tapeSyncDivision WRITE setTapeSyncDivision NOTIFY fxChanged)
+    Q_PROPERTY(QString tapeSyncLabel READ tapeSyncLabel NOTIFY fxChanged)
+    Q_PROPERTY(double tapeTimeMs READ tapeTimeMs WRITE setTapeTimeMs NOTIFY fxChanged)
+    Q_PROPERTY(double tapeFeedback READ tapeFeedback WRITE setTapeFeedback NOTIFY fxChanged)
+    Q_PROPERTY(double tapeWow READ tapeWow WRITE setTapeWow NOTIFY fxChanged)
+    Q_PROPERTY(double tapeTone READ tapeTone WRITE setTapeTone NOTIFY fxChanged)
+    Q_PROPERTY(double tapeDrive READ tapeDrive WRITE setTapeDrive NOTIFY fxChanged)
+    Q_PROPERTY(double tapeSpread READ tapeSpread WRITE setTapeSpread NOTIFY fxChanged)
+    Q_PROPERTY(double tapeSendToChorus READ tapeSendToChorus WRITE setTapeSendToChorus NOTIFY fxChanged)
+    Q_PROPERTY(double tapeReturnLevel READ tapeReturnLevel WRITE setTapeReturnLevel NOTIFY fxChanged)
+    Q_PROPERTY(bool tapeMuted READ tapeMuted NOTIFY fxChanged)
+    Q_PROPERTY(bool tapeSolo READ tapeSolo NOTIFY fxChanged)
+    Q_PROPERTY(bool tapeAudible READ isTapeBusAudible NOTIFY fxChanged)
+    Q_PROPERTY(double tapePeak READ tapePeak NOTIFY metersChanged)
+
+    // Bus B — Analog BBD Chorus FX properties.
+    Q_PROPERTY(int chorusMode READ chorusMode WRITE setChorusMode NOTIFY fxChanged)
+    Q_PROPERTY(QString chorusModeLabel READ chorusModeLabel NOTIFY fxChanged)
+    Q_PROPERTY(double chorusRate READ chorusRate WRITE setChorusRate NOTIFY fxChanged)
+    Q_PROPERTY(double chorusDepth READ chorusDepth WRITE setChorusDepth NOTIFY fxChanged)
+    Q_PROPERTY(double chorusWidth READ chorusWidth WRITE setChorusWidth NOTIFY fxChanged)
+    Q_PROPERTY(double chorusTone READ chorusTone WRITE setChorusTone NOTIFY fxChanged)
+    Q_PROPERTY(double chorusReturnLevel READ chorusReturnLevel WRITE setChorusReturnLevel NOTIFY fxChanged)
+    Q_PROPERTY(bool chorusMuted READ chorusMuted NOTIFY fxChanged)
+    Q_PROPERTY(bool chorusSolo READ chorusSolo NOTIFY fxChanged)
+    Q_PROPERTY(bool chorusAudible READ isChorusBusAudible NOTIFY fxChanged)
+    Q_PROPERTY(double chorusPeak READ chorusPeak NOTIFY metersChanged)
 
 public:
     explicit Backend(FilePicker *picker = nullptr, bool enableDBus = true,
@@ -105,6 +149,35 @@ public:
     QVariantList availableLaunchersVariant() const;
     int revision() const { return m_revision; }
 
+    // Bus A — Tape Delay getters.
+    int tapeSyncDivision() const { return m_tapeParams.syncDivision; }
+    QString tapeSyncLabel() const;
+    double tapeTimeMs() const { return m_tapeParams.timeMs; }
+    double tapeFeedback() const { return m_tapeParams.feedback; }
+    double tapeWow() const { return m_tapeParams.wow; }
+    double tapeTone() const { return m_tapeParams.tone; }
+    double tapeDrive() const { return m_tapeParams.drive; }
+    double tapeSpread() const { return m_tapeParams.spread; }
+    double tapeSendToChorus() const { return m_tapeParams.sendToChorus; }
+    double tapeReturnLevel() const { return m_tapeParams.returnLevel; }
+    bool tapeMuted() const { return m_tapeParams.muted; }
+    bool tapeSolo() const { return m_tapeParams.solo; }
+    bool isTapeBusAudible() const;
+    double tapePeak() const { return m_tapePeak; }
+
+    // Bus B — Chorus getters.
+    int chorusMode() const { return m_chorusParams.mode; }
+    QString chorusModeLabel() const;
+    double chorusRate() const { return m_chorusParams.rate; }
+    double chorusDepth() const { return m_chorusParams.depth; }
+    double chorusWidth() const { return m_chorusParams.width; }
+    double chorusTone() const { return m_chorusParams.tone; }
+    double chorusReturnLevel() const { return m_chorusParams.returnLevel; }
+    bool chorusMuted() const { return m_chorusParams.muted; }
+    bool chorusSolo() const { return m_chorusParams.solo; }
+    bool isChorusBusAudible() const;
+    double chorusPeak() const { return m_chorusPeak; }
+
     const RackProtocol::ClockState &clockState() const { return m_clock; }
     RackHub *hub() const { return m_hub; }
 
@@ -129,7 +202,7 @@ public:
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
 
-    // Per-instrument mixer & Hyprland window controls.
+    // Per-instrument mixer, FX bus sends, direct routing, and Hyprland controls.
     Q_INVOKABLE void selectInstrument(int index);
     Q_INVOKABLE void moveInstrumentSelection(int delta);
     Q_INVOKABLE void setInstrumentVolume(int index, double volume);
@@ -142,6 +215,39 @@ public:
     Q_INVOKABLE double instrumentVolume(int index) const;
     Q_INVOKABLE bool instrumentMuted(int index) const;
     Q_INVOKABLE bool instrumentSolo(int index) const;
+    Q_INVOKABLE int instrumentRouteMode(int index) const;
+    Q_INVOKABLE QString instrumentRouteLabel(int index) const;
+    Q_INVOKABLE void setInstrumentRouteMode(int index, int mode);
+    Q_INVOKABLE void cycleInstrumentRouteMode(int index);
+    Q_INVOKABLE double instrumentSendTape(int index) const;
+    Q_INVOKABLE void setInstrumentSendTape(int index, double amount);
+    Q_INVOKABLE double instrumentSendChorus(int index) const;
+    Q_INVOKABLE void setInstrumentSendChorus(int index, double amount);
+
+    // Bus A — Tape Delay controls.
+    Q_INVOKABLE void setTapeSyncDivision(int div);
+    Q_INVOKABLE void cycleTapeSyncDivision(int delta = 1);
+    Q_INVOKABLE void setTapeTimeMs(double ms);
+    Q_INVOKABLE void setTapeFeedback(double v);
+    Q_INVOKABLE void setTapeWow(double v);
+    Q_INVOKABLE void setTapeTone(double v);
+    Q_INVOKABLE void setTapeDrive(double v);
+    Q_INVOKABLE void setTapeSpread(double v);
+    Q_INVOKABLE void setTapeSendToChorus(double v);
+    Q_INVOKABLE void setTapeReturnLevel(double v);
+    Q_INVOKABLE void toggleTapeMute();
+    Q_INVOKABLE void toggleTapeSolo();
+
+    // Bus B — Chorus controls.
+    Q_INVOKABLE void setChorusMode(int mode);
+    Q_INVOKABLE void cycleChorusMode();
+    Q_INVOKABLE void setChorusRate(double v);
+    Q_INVOKABLE void setChorusDepth(double v);
+    Q_INVOKABLE void setChorusWidth(double v);
+    Q_INVOKABLE void setChorusTone(double v);
+    Q_INVOKABLE void setChorusReturnLevel(double v);
+    Q_INVOKABLE void toggleChorusMute();
+    Q_INVOKABLE void toggleChorusSolo();
 
     // Launching modular Omarchy instruments into Hyprland tiles.
     Q_INVOKABLE bool launchInstrument(const QString &appId);
@@ -162,17 +268,19 @@ public:
     QJsonObject toSessionJson() const;
     bool fromSessionJson(const QJsonObject &obj, QString *errorOut = nullptr, bool autoLaunchMissing = true);
 
-    // Sums multiple 16-bit stereo 44.1 kHz WAV files with soft limiting into a single WAV file.
     static bool mixWavFiles(const QStringList &stemPaths, const QString &outputPath,
                             double masterGain, QString *errorOut = nullptr);
 
-    // Testing & offscreen screenshot helper.
+    // Testing & offscreen screenshot helpers.
     void injectMockInstrument(const ConnectedInstrument &inst);
+    void setDemoBusPeaks(double tapePeak, double chorusPeak);
+    qint64 generateFxAudioBytes(char *data, qint64 maxBytes);
 
 signals:
     void transportChanged();
     void stepChanged();
     void stateChanged();
+    void fxChanged();
     void metersChanged();
     void mixChanged();
     void fileChanged();
@@ -193,6 +301,12 @@ private:
         QString executable;
     };
 
+    void initFxAudio();
+    void refreshAudioOutputs();
+    void updateAudioDevicesFromAvailability(const QHash<QString, bool> &availMap);
+    bool openAudioSinkForDevice(const QAudioDevice &device);
+    QAudioDevice pickPreferredOutput(const QList<QAudioDevice> &devices, const QByteArray &preferredId = {}) const;
+
     void onInstrumentRegistered(const ConnectedInstrument &inst);
     void onInstrumentUnregistered(const QString &busName);
     void onTelemetryReceived(const QString &busName, double peakLevel, const QString &preset,
@@ -206,6 +320,7 @@ private:
     void broadcastClockNow();
     void pushAllMixStates();
     void tickVisualClock();
+    bool isInstrumentSendAudible(int index) const;
     RackUndoSnapshot captureUndo() const;
     void applyUndoSnapshot(const RackUndoSnapshot &snap);
     void pushUndo();
@@ -216,6 +331,7 @@ private:
     FilePicker *m_picker = nullptr;
     RackHub *m_hub = nullptr;
     HyprlandBridge *m_hyprland = nullptr;
+    bool m_enableAudio = false;
 
     RackProtocol::ClockState m_clock;
     QString m_sessionName = QStringLiteral("Live Session");
@@ -229,6 +345,8 @@ private:
     int m_currentBar = 1;
     int m_playingBank = 0;
     double m_masterPeak = 0.0;
+    double m_tapePeak = 0.0;
+    double m_chorusPeak = 0.0;
     int m_meterTick = 0;
     int m_mixTick = 0;
 
@@ -236,6 +354,29 @@ private:
     int m_selectedInstrument = -1;
     QVector<LauncherEntry> m_launchers;
     QVector<PendingRestore> m_pendingRestores;
+
+    // Live FX Bus DSP & shared-memory host.
+    mutable QMutex m_fxMutex;
+    RackAudioBus::Host m_audioBus;
+    TapeDelayParams m_tapeParams;
+    ChorusParams m_chorusParams;
+    TapeDelayDsp m_tapeDelay;
+    AnalogChorusDsp m_chorus;
+    double m_tapeGainCurrent = 0.0;
+    double m_chorusGainCurrent = 0.0;
+    std::atomic<float> m_tapePeakAtomic{0.0f};
+    std::atomic<float> m_chorusPeakAtomic{0.0f};
+
+    std::unique_ptr<PulseAudioOutput> m_pulseOutput;
+    QMediaDevices *m_mediaDevices = nullptr;
+    QProcess m_availabilityProcess;
+    QTimer m_audioRoutePoll;
+    QList<QAudioDevice> m_availableOutputs;
+    QStringList m_availableOutputIds;
+    QByteArray m_currentAudioDeviceId;
+    QByteArray m_lastSystemDefaultId;
+    QString m_availabilityCmd;
+    bool m_hasInitialAvailability = false;
 
     QVector<RackUndoSnapshot> m_undoStack;
     QVector<RackUndoSnapshot> m_redoStack;

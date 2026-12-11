@@ -31,6 +31,7 @@
   "Start / Stop sequencer": "Start / stop sequencer",
   "Move step cursor (1–16)": "Flyt trinmarkør (1–16)",
   "Shift step pitch up / down": "Flyt tonen op / ned",
+  "Tune synth −1 / +1 octave (0 resets)": "Stem synth −1 / +1 oktav (0 nulstiller)",
   "Enter scale notes at cursor": "Indtast skalatoner ved markør",
   "Toggle step gate": "Slå trin-gate til/fra",
   "Toggle Accent / Slide on step": "Slå Accent / Slide til/fra",

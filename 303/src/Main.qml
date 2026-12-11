@@ -85,6 +85,9 @@ ApplicationWindow {
     Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut; onActivated: backend.moveCursorStep(1) }
     Shortcut { sequence: "Up"; context: Qt.ApplicationShortcut; onActivated: backend.shiftCursorNote(1) }
     Shortcut { sequence: "Down"; context: Qt.ApplicationShortcut; onActivated: backend.shiftCursorNote(-1) }
+    Shortcut { sequence: "Shift+Up"; context: Qt.ApplicationShortcut; onActivated: backend.setTuning(Math.min(1.0, backend.tuning + 0.5)) }
+    Shortcut { sequence: "Shift+Down"; context: Qt.ApplicationShortcut; onActivated: backend.setTuning(Math.max(0.0, backend.tuning - 0.5)) }
+    Shortcut { sequence: "0"; context: Qt.ApplicationShortcut; onActivated: backend.setTuning(0.5) }
     Shortcut { sequence: "Return"; context: Qt.ApplicationShortcut; onActivated: backend.toggleStepActive(backend.cursorStep) }
     Shortcut { sequence: "Enter"; context: Qt.ApplicationShortcut; onActivated: backend.toggleStepActive(backend.cursorStep) }
     Shortcut { sequence: "X"; context: Qt.ApplicationShortcut; onActivated: backend.toggleStepActive(backend.cursorStep) }
@@ -770,10 +773,17 @@ ApplicationWindow {
                         spacing: win.tier === "full" ? 4 : 2
 
                         RotaryKnob {
-                            visible: win.tier === "full"
-                            Layout.fillWidth: true; knobSize: 40; implicitWidth: 62; implicitHeight: 74
+                            visible: win.tier === "full" || win.width >= 620
+                            Layout.fillWidth: true
+                            knobSize: win.tier === "full" ? 40 : 34
+                            implicitWidth: win.tier === "full" ? 62 : 50; implicitHeight: win.tier === "full" ? 74 : 62
                             label: qsTr("Tuning"); value: (backend.revision, backend.tuning); defaultValue: 0.5; capColor: "#9898b0"
-                            valueText: (translator.language, Number((backend.tuning - 0.5) * 14).toLocaleString(Qt.locale(), 'f', 1) + "st")
+                            valueText: {
+                                var _l = translator.language
+                                var st = (backend.tuning - 0.5) * 24.0
+                                var prefix = st > 0.05 ? "+" : ""
+                                return prefix + Number(st).toLocaleString(Qt.locale(), 'f', 1) + "st"
+                            }
                             onMoved: function(v) { backend.setTuning(v) }
                         }
                         RotaryKnob {
@@ -1236,6 +1246,7 @@ ApplicationWindow {
                                 { k: "Space", d: qsTr("Start / Stop sequencer") },
                                 { k: "Left / Right", d: qsTr("Move step cursor (1–16)") },
                                 { k: "Up / Down", d: qsTr("Shift step pitch up / down") },
+                                { k: "Shift+Up/Dn", d: qsTr("Tune synth −1 / +1 octave (0 resets)") },
                                 { k: "1–8", d: qsTr("Enter scale notes at cursor") },
                                 { k: "X / Enter", d: qsTr("Toggle step gate") },
                                 { k: "A / S", d: qsTr("Toggle Accent / Slide on step") },

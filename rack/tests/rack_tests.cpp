@@ -5,9 +5,11 @@
 #include <cmath>
 #include <cstdint>
 
+#include "audiobus.h"
 #include "backend.h"
 #include "cli.h"
 #include "filepicker.h"
+#include "fxdsp.h"
 #include "rackprotocol.h"
 #include "theme.h"
 #include "translator.h"
@@ -182,6 +184,181 @@ private slots:
         QCOMPARE(Cli::runHeadless({"rack", "new", path, "--bpm", "126", "--key", "F#", "--scale", "phrygian", "--json"}), 0);
         QVERIFY(QFileInfo::exists(path));
         QCOMPARE(Cli::runHeadless({"rack", "check", path, "--json"}), 0);
+    }
+
+    void audioBusLockFreeRingSumsMultipleSlots() {
+        const char *testShm = "/omarchy_rack_test_bus_unit";
+        RackAudioBus::Host host;
+        QVERIFY(host.open(testShm));
+        const int slot0 = host.allocateSlot();
+        const int slot1 = host.allocateSlot();
+        QVERIFY(slot0 >= 0 && slot1 >= 0 && slot0 != slot1);
+
+        RackAudioBus::Producer p0;
+        RackAudioBus::Producer p1;
+        QVERIFY(p0.attach(testShm));
+        QVERIFY(p1.attach(testShm));
+        QVERIFY(p0.isHubAlive());
+
+        constexpr int kFrames = 128;
+        QVector<float> t0(kFrames * 2, 0.25f), c0(kFrames * 2, 0.10f);
+        QVector<float> t1(kFrames * 2, 0.35f), c1(kFrames * 2, 0.20f);
+        p0.pushFrames(slot0, t0.constData(), c0.constData(), kFrames);
+        p1.pushFrames(slot1, t1.constData(), c1.constData(), kFrames);
+
+        QVector<float> outT(kFrames * 2, 0.0f), outC(kFrames * 2, 0.0f);
+        host.consumeAndSum(outT.data(), outC.data(), kFrames);
+
+        QVERIFY(std::abs(outT[0] - 0.60f) < 1e-4f);
+        QVERIFY(std::abs(outC[0] - 0.30f) < 1e-4f);
+        QVERIFY(std::abs(outT[kFrames * 2 - 1] - 0.60f) < 1e-4f);
+
+        host.releaseSlot(slot1);
+        host.close();
+        QVERIFY(!p0.isHubAlive());
+    }
+
+    void tapeDelayAndChorusDspProduceCleanStereoWetAudio() {
+        // Tempo sync math: at 120 BPM, 1/4 = 500 ms, 1/8D = 375 ms, 1/8 = 250 ms.
+        QVERIFY(std::abs(TapeDelayDsp::divisionToMs(3, 120.0, 300.0f) - 250.0f) < 0.1f);
+        QVERIFY(std::abs(TapeDelayDsp::divisionToMs(4, 120.0, 300.0f) - 375.0f) < 0.1f);
+        QVERIFY(std::abs(TapeDelayDsp::divisionToMs(5, 120.0, 300.0f) - 500.0f) < 0.1f);
+        QVERIFY(std::abs(TapeDelayDsp::divisionToMs(0, 120.0, 420.0f) - 420.0f) < 0.1f);
+
+        TapeDelayDsp tape;
+        tape.setBpm(120.0);
+        TapeDelayParams tp;
+        tp.syncDivision = 0;
+        tp.timeMs = 60.0f; // 2646 samples
+        tp.feedback = 1.12f; // test self-oscillation stability via tape saturation
+        tp.spread = 0.85f;
+        tp.drive = 0.6f;
+        tape.setParams(tp);
+
+        // Feed a short impulse burst then silence for ~0.5s.
+        constexpr int kBlock = 512;
+        QVector<float> in(kBlock * 2, 0.0f);
+        QVector<float> out(kBlock * 2, 0.0f);
+        for (int i = 0; i < 64; ++i) {
+            in[i * 2] = 0.8f;
+            in[i * 2 + 1] = 0.8f;
+        }
+        tape.process(in.constData(), out.data(), kBlock);
+
+        std::fill(in.begin(), in.end(), 0.0f);
+        float maxEcho = 0.0f;
+        bool allFinite = true;
+        for (int b = 0; b < 40; ++b) {
+            const float peak = tape.process(in.constData(), out.data(), kBlock);
+            maxEcho = std::max(maxEcho, peak);
+            for (float s : out) {
+                if (!std::isfinite(s) || std::abs(s) > 2.5f)
+                    allFinite = false;
+            }
+        }
+        QVERIFY2(maxEcho > 0.05f, "Tape delay should produce audible echo repeats");
+        QVERIFY2(allFinite, "Tape delay must remain finite and bounded even at high feedback");
+
+        // Chorus DSP: mono sine in -> stereo spread wet out across all 3 modes.
+        for (int mode = 0; mode <= 2; ++mode) {
+            AnalogChorusDsp chorus;
+            ChorusParams cp;
+            cp.mode = mode;
+            cp.depth = 0.85f;
+            cp.width = 1.0f;
+            chorus.setParams(cp);
+
+            QVector<float> cIn(2048 * 2, 0.0f);
+            QVector<float> cOut(2048 * 2, 0.0f);
+            for (int i = 0; i < 2048; ++i) {
+                const float s = 0.5f * std::sin(2.0f * 3.14159265f * 220.0f * i / 44100.0f);
+                cIn[i * 2] = s;
+                cIn[i * 2 + 1] = s;
+            }
+            const float cPeak = chorus.process(cIn.constData(), cOut.data(), 2048);
+            QVERIFY(cPeak > 0.1f);
+            float stereoDiff = 0.0f;
+            for (int i = 512; i < 2048; ++i)
+                stereoDiff = std::max(stereoDiff, std::abs(cOut[i * 2] - cOut[i * 2 + 1]));
+            QVERIFY2(stereoDiff > 0.01f, "Chorus should create stereo separation from mono input");
+        }
+    }
+
+    void fxBusRoutingSoloAndSessionPersistence() {
+        QTemporaryDir dir;
+        FakeFilePicker picker;
+        picker.nextPath = dir.filePath("fx_bus.rack");
+
+        Backend backend(&picker, false, QStringLiteral("/nonexistent"));
+        ConnectedInstrument drum;
+        drum.busName = "mock:drum";
+        drum.appId = "808";
+        drum.displayName = "808";
+        drum.kind = "drums";
+        backend.injectMockInstrument(drum);
+
+        ConnectedInstrument bass;
+        bass.busName = "mock:bass";
+        bass.appId = "303";
+        bass.displayName = "303";
+        bass.kind = "bass";
+        backend.injectMockInstrument(bass);
+
+        // Sends & Direct routing.
+        backend.setInstrumentSendTape(0, 0.45);
+        backend.setInstrumentSendChorus(0, 0.25);
+        backend.setInstrumentRouteMode(1, RackAudioBus::RouteTape);
+        QCOMPARE(backend.instrumentRouteLabel(0), QString("MAIN"));
+        QCOMPARE(backend.instrumentRouteLabel(1), QString("TAPE"));
+        QVERIFY(std::abs(backend.instrumentSendTape(0) - 0.45) < 1e-4);
+        QVERIFY(std::abs(backend.instrumentSendChorus(0) - 0.25) < 1e-4);
+
+        // Soloing Tape Bus mutes dry instruments while Tape Bus stays audible and Chorus Bus is muted.
+        QVERIFY(backend.isInstrumentAudible(0));
+        QVERIFY(backend.isTapeBusAudible());
+        QVERIFY(backend.isChorusBusAudible());
+        backend.toggleTapeSolo();
+        QVERIFY(!backend.isInstrumentAudible(0));
+        QVERIFY(backend.isTapeBusAudible());
+        QVERIFY(!backend.isChorusBusAudible());
+        backend.toggleTapeSolo();
+        QVERIFY(backend.isInstrumentAudible(0));
+        QVERIFY(backend.isChorusBusAudible());
+
+        // Tune FX bus params and test Undo/Redo + .rack v2 session round-trip.
+        backend.setTapeSyncDivision(6); // 1/4D
+        backend.setTapeFeedback(0.77);
+        backend.setTapeWow(0.42);
+        backend.setTapeSendToChorus(0.60);
+        backend.setChorusMode(2); // I+II
+        backend.setChorusDepth(0.84);
+        QCOMPARE(backend.tapeSyncLabel(), QString("1/4D"));
+        QCOMPARE(backend.chorusModeLabel(), QString("I+II"));
+
+        backend.undo();
+        QVERIFY(std::abs(backend.chorusDepth() - 0.58) < 1e-3);
+        backend.redo();
+        QVERIFY(std::abs(backend.chorusDepth() - 0.84) < 1e-3);
+
+        backend.saveSessionAsDialog();
+        QVERIFY(QFileInfo::exists(picker.nextPath));
+
+        Backend loaded(&picker, false, QStringLiteral("/nonexistent"));
+        loaded.openSessionDialog();
+        QCOMPARE(loaded.tapeSyncDivision(), 6);
+        QVERIFY(std::abs(loaded.tapeFeedback() - 0.77) < 1e-3);
+        QVERIFY(std::abs(loaded.tapeWow() - 0.42) < 1e-3);
+        QVERIFY(std::abs(loaded.tapeSendToChorus() - 0.60) < 1e-3);
+        QCOMPARE(loaded.chorusMode(), 2);
+        QVERIFY(std::abs(loaded.chorusDepth() - 0.84) < 1e-3);
+
+        // Verify saved per-instrument route & send values are in session JSON.
+        const QJsonObject json = backend.toSessionJson();
+        QCOMPARE(json.value("version").toInt(), 2);
+        const QJsonArray insts = json.value("instruments").toArray();
+        QCOMPARE(insts.size(), 2);
+        QCOMPARE(insts[1].toObject().value("routeMode").toInt(), int(RackAudioBus::RouteTape));
+        QVERIFY(std::abs(insts[0].toObject().value("sendTape").toDouble() - 0.45) < 1e-3);
     }
 
     void themeAndTranslatorBasics() {

@@ -7,6 +7,7 @@ TEMPLATE = app
 INCLUDEPATH += ../src
 
 HEADERS += \
+    ../src/audiobus.h \
     ../src/backend.h \
     ../src/cli.h \
     ../src/filepicker.h \
@@ -20,6 +21,7 @@ HEADERS += \
 
 SOURCES += \
     303_tests.cpp \
+    ../src/audiobus.cpp \
     ../src/backend.cpp \
     ../src/cli.cpp \
     ../src/portalfilepicker.cpp \

@@ -81,6 +81,7 @@ void RackClient::onHubDisappeared() {
         return;
     m_linked = false;
     emit mixReceived(m_identity.initialVolume, false, false, 1.0);
+    emit busRoutingReceived(-1, 0, 0.0, 0.0, 1.0);
     emit linkStateChanged(false);
 }
 
@@ -140,6 +141,7 @@ void RackClient::unregisterFromHub() {
 
     m_linked = false;
     emit mixReceived(m_identity.initialVolume, false, false, 1.0);
+    emit busRoutingReceived(-1, 0, 0.0, 0.0, 1.0);
     emit linkStateChanged(false);
 }
 
@@ -219,6 +221,11 @@ void RackClient::onHubClockChanged(const QString &clockStateJson) {
 void RackClient::applyMix(double channelVolume, bool muted, bool solo, double rackGain) {
     m_identity.initialVolume = channelVolume;
     emit mixReceived(channelVolume, muted, solo, rackGain);
+}
+
+void RackClient::applyBusRouting(int shmSlot, int routeMode, double sendTape, double sendChorus,
+                                 double sendRackGain) {
+    emit busRoutingReceived(shmSlot, routeMode, sendTape, sendChorus, sendRackGain);
 }
 
 void RackClient::loadPresetByName(const QString &preset) {

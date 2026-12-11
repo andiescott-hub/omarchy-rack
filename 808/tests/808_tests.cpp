@@ -4,6 +4,7 @@
 #include <QtTest>
 #include <cmath>
 
+#include "audiobus.h"
 #include "backend.h"
 #include "cli.h"
 #include "filepicker.h"
@@ -243,6 +244,46 @@ private slots:
         QString err;
         QVERIFY2(backend.renderSyncedWav(stem, 1, 128.0, 0.1, 0, false, 0.8, &err), qPrintable(err));
         QVERIFY(QFileInfo(stem).size() > 44);
+    }
+
+    void fxBusSendAndDirectRouteTransferAudio() {
+        const QByteArray testShm = "/omarchy_808_bus_test";
+        qputenv("OMARCHY_RACK_AUDIO_BUS", testShm);
+
+        RackAudioBus::Host host;
+        QVERIFY(host.open(testShm.constData()));
+        const int slot = host.allocateSlot();
+        QVERIFY(slot >= 0);
+
+        Backend backend(nullptr, false);
+        backend.loadPreset("Acid Warehouse");
+        backend.applyExternalBusRouting(slot, RackAudioBus::RouteBoth, 0.0, 0.0, 1.0);
+        backend.triggerVoice(Synth808::BD);
+
+        QByteArray pcm(2048 * 4, 0);
+        backend.generateAudioBytes(pcm.data(), pcm.size());
+        backend.triggerVoice(Synth808::BD);
+        backend.generateAudioBytes(pcm.data(), pcm.size());
+
+        const auto *samples = reinterpret_cast<const qint16 *>(pcm.constData());
+        int dryMax = 0;
+        for (int i = 0; i < 2048 * 2; ++i)
+            dryMax = std::max(dryMax, std::abs(static_cast<int>(samples[i])));
+        QVERIFY2(dryMax < 400, qPrintable(QString("Expected dry bypassed on RouteBoth, got max=%1").arg(dryMax)));
+
+        QVector<float> tapeIn(2048 * 2, 0.0f), chorIn(2048 * 2, 0.0f);
+        host.consumeAndSum(tapeIn.data(), chorIn.data(), 2048);
+        float tapePeak = 0.0f, chorPeak = 0.0f;
+        for (int i = 0; i < 2048 * 2; ++i) {
+            tapePeak = std::max(tapePeak, std::abs(tapeIn[i]));
+            chorPeak = std::max(chorPeak, std::abs(chorIn[i]));
+        }
+        QVERIFY2(tapePeak > 0.05f, "RouteBoth should feed loud drum audio to Tape bus");
+        QVERIFY2(chorPeak > 0.05f, "RouteBoth should feed loud drum audio to Chorus bus");
+
+        backend.applyExternalBusRouting(-1, RackAudioBus::RouteMain, 0.0, 0.0, 1.0);
+        host.close();
+        qunsetenv("OMARCHY_RACK_AUDIO_BUS");
     }
 
     void cliHeadlessCommands() {

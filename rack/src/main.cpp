@@ -8,13 +8,28 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSocketNotifier>
 #include <QTimer>
 #include <QUrl>
+#include <csignal>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include "backend.h"
 #include "cli.h"
 #include "theme.h"
 #include "translator.h"
+
+namespace {
+int g_sigPipe[2] = {-1, -1};
+void handleTermSignal(int) {
+    if (g_sigPipe[0] >= 0) {
+        const char b = 1;
+        const ssize_t ignored = ::write(g_sigPipe[0], &b, 1);
+        (void)ignored;
+    }
+}
+} // namespace
 
 int main(int argc, char *argv[]) {
     if (Cli::isHeadlessCommand(argc, argv)) {
@@ -39,6 +54,19 @@ int main(int argc, char *argv[]) {
     app.setApplicationVersion("0.1.0");
     app.setDesktopFileName("rack");
     app.setWindowIcon(QIcon::fromTheme("rack"));
+
+    QSocketNotifier *sigNotifier = nullptr;
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, g_sigPipe) == 0) {
+        std::signal(SIGTERM, handleTermSignal);
+        std::signal(SIGINT, handleTermSignal);
+        sigNotifier = new QSocketNotifier(g_sigPipe[1], QSocketNotifier::Read, &app);
+        QObject::connect(sigNotifier, &QSocketNotifier::activated, &app, [&app](int) {
+            char b = 0;
+            const ssize_t ignored = ::read(g_sigPipe[1], &b, 1);
+            (void)ignored;
+            app.quit();
+        });
+    }
 
     QQuickStyle::setStyle("Material");
 
@@ -95,6 +123,9 @@ int main(int argc, char *argv[]) {
         drums.peakLevel = 0.72;
         drums.tileWidth = 740;
         drums.tileHeight = 520;
+        drums.workspaceId = 3;
+        drums.sendTape = 0.28;
+        drums.sendChorus = 0.0;
         drums.windowFocused = true;
         backend.injectMockInstrument(drums);
 
@@ -110,8 +141,12 @@ int main(int argc, char *argv[]) {
         bass.peakLevel = 0.58;
         bass.tileWidth = 740;
         bass.tileHeight = 520;
+        bass.workspaceId = 3;
+        bass.sendTape = 0.55;
+        bass.sendChorus = 0.42;
         backend.injectMockInstrument(bass);
 
+        backend.setDemoBusPeaks(0.64, 0.48);
         backend.setBpm(128.0);
         backend.setSwing(0.10);
         backend.setRootNote(9);

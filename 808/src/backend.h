@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audiobus.h"
 #include "filepicker.h"
 #include "pulseoutput.h"
 #include "rackclient.h"
@@ -118,6 +119,8 @@ public:
     Q_INVOKABLE void toggleRackSolo();
     void applyExternalClock(const RackProtocol::ClockState &clock, bool forceLink = false);
     void applyExternalMix(double channelVolume, bool muted, bool solo, double rackGain);
+    void applyExternalBusRouting(int shmSlot, int routeMode, double sendTape, double sendChorus,
+                                 double sendRackGain);
     bool renderSyncedWav(const QString &path, int bars, double bpm, double swing,
                          int activeBank, bool chainAB, double gain, QString *errorOut = nullptr) const;
 
@@ -287,6 +290,15 @@ private:
     bool m_rackSolo = false;
     double m_rackGainTarget = 1.0;
     double m_rackGainCurrent = 1.0;
+    double m_rackSendGainTarget = 1.0;
+    int m_shmSlot = -1;
+    int m_routeMode = RackAudioBus::RouteMain;
+    double m_sendTape = 0.0;
+    double m_sendChorus = 0.0;
+    double m_tapeFeedCurrent = 0.0;
+    double m_chorusFeedCurrent = 0.0;
+    mutable QMutex m_busMutex;
+    RackAudioBus::Producer m_busProducer;
     bool m_applyingRackUpdate = false;
     bool m_syncClockLocked = false;
     double m_syncedContinuousStep = 0.0;
