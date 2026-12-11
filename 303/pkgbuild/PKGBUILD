@@ -1,0 +1,23 @@
+pkgname=303
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Analog-modeled TB-303 acid bassline synthesizer for Omarchy'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-multimedia' 'qt6-wayland' 'libpulse' 'xdg-desktop-portal')
+makedepends=('gcc' 'make')
+source=()
+sha256sums=()
+
+build() {
+  cd "$startdir/.."
+  ./bin/build
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/303 "$pkgdir/usr/bin/303"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$startdir/303.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/303.svg"
+  install -Dm644 "$startdir/303.desktop" "$pkgdir/usr/share/applications/303.desktop"
+}

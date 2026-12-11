@@ -1,0 +1,19 @@
+{
+  "Rhythm Composer": "Compositor de Ritmos",
+  "%n steps": {
+    "one": "%n passo",
+    "other": "%n passos"
+  },
+  "STOP": "PARAR",
+  "START": "INICIAR",
+  "Clear": "Limpar",
+  "Open": "Abrir",
+  "Save": "Guardar",
+  "Export WAV": "Exportar WAV",
+  "Click to trigger": "Clique para tocar",
+  "Step Accent": "Acento do passo",
+  "808 Keys: %1": "Teclas 808: %1",
+  "Keyboard Shortcuts": "Atalhos de teclado",
+  "Cancel": "Cancelar",
+  "Discard": "Descartar"
+}

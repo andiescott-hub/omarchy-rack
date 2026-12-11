@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="14" fill="#141418"/>
+  <rect x="3" y="3" width="58" height="58" rx="11" fill="none" stroke="#2c2c36" stroke-width="2"/>
+  <rect x="8" y="10" width="24" height="3" fill="#00E5FF"/>
+  <rect x="32" y="10" width="24" height="3" fill="#39FF14"/>
+  <text x="10" y="28" font-family="sans-serif" font-weight="900" font-size="16" fill="#00E5FF">303</text>
+  <!-- Acid resonance knobs -->
+  <circle cx="48" cy="21" r="6" fill="#1f1f2a" stroke="#00E5FF" stroke-width="2"/>
+  <line x1="48" y1="21" x2="51.5" y2="17" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+  <!-- Stylized resonant saw wave -->
+  <path d="M9 50 L21 38 L21 49 L35 36 L35 49 L49 38 L55 44" fill="none" stroke="#39FF14" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,15 @@
+{
+  "Studio Hub": "Centro de estudio",
+  "%n instruments": { "one": "%n instrumento", "other": "%n instrumentos" },
+  "PLAY": "INICIAR",
+  "Open": "Abrir",
+  "Save": "Guardar",
+  "CLOCK": "RELOJ",
+  "Modular Rack Ready": "Rack modular listo",
+  "No instruments linked": "Sin instrumentos conectados",
+  "Focus": "Enfocar",
+  "Keyboard Shortcuts": "Atajos de teclado",
+  "Cancel": "Cancelar",
+  "Discard": "Descartar",
+  "Live Session": "Sesión en vivo"
+}

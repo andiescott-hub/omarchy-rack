@@ -1,0 +1,23 @@
+{
+  "Rhythm Composer": "مؤلف الإيقاع",
+  "%n steps": {
+    "zero": "%n خطوة",
+    "one": "خطوة واحدة",
+    "two": "خطوتان",
+    "few": "%n خطوات",
+    "many": "%n خطوة",
+    "other": "%n خطوة"
+  },
+  "STOP": "إيقاف",
+  "START": "تشغيل",
+  "Clear": "مسح",
+  "Open": "فتح",
+  "Save": "حفظ",
+  "Export WAV": "تصدير WAV",
+  "Click to trigger": "انقر للتشغيل",
+  "Step Accent": "نبرة الخطوة",
+  "808 Keys: %1": "مفاتيح 808: %1",
+  "Keyboard Shortcuts": "اختصارات لوحة المفاتيح",
+  "Cancel": "إلغاء",
+  "Discard": "تجاهل"
+}

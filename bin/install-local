@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+"$ROOT/bin/build"
+
+BIN_DIR="${HOME}/.local/bin"
+APP_DIR="${HOME}/.local/share/applications"
+ICON_DIR="${HOME}/.local/share/icons/hicolor/scalable/apps"
+
+mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR"
+
+for app in rack 808 303; do
+  install -Dm755 "$ROOT/$app/build/$app" "$BIN_DIR/$app"
+  install -Dm644 "$ROOT/$app/pkgbuild/$app.svg" "$ICON_DIR/$app.svg"
+  sed "s|^Exec=$app %f|Exec=$BIN_DIR/$app %f|" "$ROOT/$app/pkgbuild/$app.desktop" > "$APP_DIR/$app.desktop"
+done
+
+update-desktop-database "$APP_DIR" 2>/dev/null || true
+gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
+
+echo "Installed rack, 808, and 303 to $BIN_DIR and $APP_DIR"

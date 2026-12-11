@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+"$ROOT/rack/bin/test"
+"$ROOT/808/bin/test"
+"$ROOT/303/bin/test"

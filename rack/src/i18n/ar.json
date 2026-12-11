@@ -1,0 +1,12 @@
+{
+  "Studio Hub": "مركز الاستوديو",
+  "%n instruments": { "zero": "%n آلات", "one": "آلة واحدة", "two": "آلتان", "few": "%n آلات", "many": "%n آلة", "other": "%n آلة" },
+  "PLAY": "تشغيل",
+  "STOP": "إيقاف",
+  "Open": "فتح",
+  "Save": "حفظ",
+  "Focus": "تركيز",
+  "Keyboard Shortcuts": "اختصارات لوحة المفاتيح",
+  "Cancel": "إلغاء",
+  "Discard": "تجاهل"
+}

@@ -1,0 +1,23 @@
+pkgname=808
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Roland TR-808 drum machine replica for Omarchy'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-multimedia' 'qt6-wayland' 'libpulse' 'xdg-desktop-portal')
+makedepends=('gcc' 'make')
+source=()
+sha256sums=()
+
+build() {
+  cd "$startdir/.."
+  ./bin/build
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/808 "$pkgdir/usr/bin/808"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$startdir/808.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/808.svg"
+  install -Dm644 "$startdir/808.desktop" "$pkgdir/usr/share/applications/808.desktop"
+}

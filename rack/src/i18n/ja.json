@@ -1,0 +1,16 @@
+{
+  "Studio Hub": "スタジオハブ",
+  "%n instruments": { "other": "%n 台のインストゥルメント" },
+  "PLAY": "再生",
+  "STOP": "停止",
+  "Open": "開く",
+  "Save": "保存",
+  "CLOCK": "クロック",
+  "Modular Rack Ready": "モジュラーラック準備完了",
+  "No instruments linked": "接続されたインストゥルメントなし",
+  "Focus": "フォーカス",
+  "Keyboard Shortcuts": "キーボードショートカット",
+  "Cancel": "キャンセル",
+  "Discard": "破棄",
+  "Live Session": "ライブセッション"
+}

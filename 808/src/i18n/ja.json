@@ -1,0 +1,18 @@
+{
+  "Rhythm Composer": "リズム・コンポーザー",
+  "%n steps": {
+    "other": "%n ステップ"
+  },
+  "STOP": "停止",
+  "START": "再生",
+  "Clear": "クリア",
+  "Open": "開く",
+  "Save": "保存",
+  "Export WAV": "WAV書き出し",
+  "Click to trigger": "クリックして再生",
+  "Step Accent": "アクセント",
+  "808 Keys: %1": "808キー: %1",
+  "Keyboard Shortcuts": "キーボードショートカット",
+  "Cancel": "キャンセル",
+  "Discard": "破棄"
+}
